@@ -1,0 +1,36 @@
+/* Cadran de conduite. Le cartouche reprend l'inclinaison et le jaune des carrefours. */
+#telemetry {
+  position: fixed; right: max(22px, calc(env(safe-area-inset-right) + 14px));
+  bottom: max(20px, calc(env(safe-area-inset-bottom) + 14px));
+  font: italic 900 clamp(26px,3.3vw,48px)/1 Focal, system-ui, sans-serif;
+  color: white; font-variant-numeric: tabular-nums; text-align: right;
+  pointer-events: none; user-select: none;
+  filter: drop-shadow(2px 3px 0 rgba(0,0,0,.54));
+}
+#telemetry div, #telemetry em { background: rgba(8,9,11,.87); clip-path: polygon(.25em 0,100% 0,calc(100% - .25em) 100%,0 100%); }
+#telemetry div { display: flex; align-items: center; gap: .19em; padding: .09em .38em .12em .32em; }
+#telemetry strong { min-width: 1.78em; letter-spacing: -.035em; font-weight: inherit; }
+#telemetry b { background: #ffff00; color: #090a0b; font-size: .37em; padding: .29em .38em; transform: skewX(-10deg); }
+#telemetry small { font-size: .28em; letter-spacing: .08em; }
+#telemetry i { position: absolute; bottom: 0; left: .04em; right: .30em; height: 3px; transform-origin: left; }
+#telemetry em { display: inline-block; font-size: .37em; color: #ffff00; padding: .4em .9em; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .05em; }
+#telemetry em:empty, html.ecran #telemetry, body:has(#top.on, #selecteur.on) #telemetry { display: none; }
+body:has(#skip.on) #telemetry { bottom: calc(max(20px, env(safe-area-inset-bottom)) + 46px); }
+body:has(#demo.on) #skip { visibility: hidden; }
+#demo.on { bottom: max(19px, calc(env(safe-area-inset-bottom) + 9px)); }
+@media (max-width: 900px) {
+  #telemetry { right: max(10px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
+  #demo.on, #hint.on { bottom: calc(max(20px,env(safe-area-inset-bottom)) + 45px); }
+}
+@media (max-aspect-ratio: 1/1) {
+  #demo.on { bottom: max(18px,env(safe-area-inset-bottom)); left: max(14px,env(safe-area-inset-left)); transform: none; font-size: 10px; padding: 8px 12px; }
+  #hint.on { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 44px); }
+}
+
+html.no-hud body > :not(canvas):not(#err):not(script) { display: none !important; }
+html.niveau #hint, html.niveau #mondebtn, html.niveau #crashbtn { display: none; }
+@media (max-width: 560px) {
+  #telemetry { font-size: 22px; }
+  #demo.on { max-width: calc(100vw - 155px); white-space: normal; }
+  body:has(#hint.on) #radio, body:has(#demo.on) #radio { visibility: hidden; }
+}
