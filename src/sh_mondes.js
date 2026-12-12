@@ -255,7 +255,7 @@ void main(){
       float neonLine=1.0-smoothstep(0.031,0.048+fwd,edgeGlow);
       float spill=max(0.0,1.0-edgeGlow*1.35);
       vec3 diode=d>0.0?vec3(0.04,1.2,1.9):vec3(1.6,0.04,0.42);
-      alb+=diode*(neonLine+0.16*spill*spill*flaque)*(1.0-far)*darkGap*(1.0-rue);
+      alb+=diode*(neonLine+0.16*spill*spill*flaque)*(1.0-sat(1.5*max(fwd,fws)))*darkGap*(1.0-rue);
     }
   } else {
     // mur du quai (vertical), algues à la ligne d'eau
