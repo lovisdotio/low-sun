@@ -150,6 +150,13 @@ ${CAGE_GLSL}
 uniform vec4 uCageS;
 vec3 cageOffE(vec3 p){ return cageOff(vec3(p.x * uCageS.x, p.y * uCageS.y, (p.z - uCageS.w) * uCageS.z)); }
 // <<< CAGE
+// Une composante par impact, sans tableau local de vec4 (erreur S0032 sur mobile).
+vec4 dentDistances(vec3 p) {
+  vec3 a = p - uDmgA.xyz, b = p - uDmgB.xyz;
+  vec3 c = p - uDmgC.xyz, d = p - uDmgD.xyz;
+  return vec4(dot(a,a), dot(b,b), dot(c,c), dot(d,d)) * uDmgR;
+}
+vec4 dentDepths() { return vec4(uDmgA.w, uDmgB.w, uDmgC.w, uDmgD.w); }
 float map(vec3 p){
   /* >>> CAGE */ if (uCage2.w > 0.5) { p -= cageOffE(p - cageOffE(p)); } /* <<< CAGE */
   gD = 1e9; gMat = 0.0;
@@ -342,21 +349,24 @@ float map(vec3 p){
   }
   // enfoncements, comme sur les voitures
   if (uDmgOn > 0.5) {
-    vec4 D[4] = vec4[4](uDmgA, uDmgB, uDmgC, uDmgD);
-    for (int i = 0; i < 4; i++) { vec3 e = p - D[i].xyz; float u = dot(e, e) * uDmgR[i]; gD += D[i].w * 0.9 * exp(-u * u); }
+    vec4 u = dentDistances(p);
+    vec4 depth = dentDepths() * 0.9 * exp(-u * u);
+    gD += depth.x;
+    gD += depth.y;
+    gD += depth.z;
+    gD += depth.w;
   }
   return gD;
 }
 // Pondération des quatre enfoncements, une seule fois au point de surface.
 vec4 closestDent(vec3 p) {
-  vec4 D[4] = vec4[4](uDmgA, uDmgB, uDmgC, uDmgD);
+  vec4 q = dentDistances(p);
+  vec4 weight = dentDepths() / (1.0 + q*q);
   vec4 hit = vec4(0.0);
-  for (int i=0; i<4; ++i) {
-    vec3 v = p - D[i].xyz;
-    float q = dot(v,v) * uDmgR[i];
-    float weight = D[i].w / (1.0 + q*q);
-    if (weight > hit.w) hit = vec4(D[i].xyz,weight);
-  }
+  if (weight.x > hit.w) hit = vec4(uDmgA.xyz, weight.x);
+  if (weight.y > hit.w) hit = vec4(uDmgB.xyz, weight.y);
+  if (weight.z > hit.w) hit = vec4(uDmgC.xyz, weight.z);
+  if (weight.w > hit.w) hit = vec4(uDmgD.xyz, weight.w);
   return hit;
 }
 vec3 envL(vec3 R, float lod){

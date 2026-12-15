@@ -1576,8 +1576,24 @@ function adapt(ms) {
   }
 }
 
-const fpsBox = Q.has('fps') ? document.getElementById('fps') : null;
-let last = 0, fAcc = 0, fN = 0;
+// Sur tactile, le cadran est visible d'office. ?fps conserve le diagnostic détaillé.
+const fpsMode = Q.get('fps') ?? (isTouch ? 'compact' : '0');
+const fpsBox = !CAP && !Q.has('capture') && Q.get('hud') !== '0' && fpsMode !== '0'
+  ? document.getElementById('fps') : null;
+if (fpsBox && fpsMode === 'compact') fpsBox.classList.add('compact');
+let last = 0, fpsStart = null, fpsFrames = 0;
+function updateFps(now) {
+  // Horloge du rendu, indépendante du ralenti et des pas de simulation.
+  if (fpsStart === null) { fpsStart = now; fpsFrames = 0; return; }
+  fpsFrames++;
+  const elapsed = now - fpsStart;
+  if (elapsed < 500) return;
+  const rate = String(Math.round(1000 * fpsFrames / elapsed));
+  const label = fpsMode === 'compact' ? rate : `${rate} fps · ${T.scene.w}×${T.scene.h}${LDR ? ' · 8-bit' : ''}`;
+  if (fpsBox.textContent !== label) fpsBox.textContent = label;
+  fpsStart = now;
+  fpsFrames = 0;
+}
 function loop(now) {
   requestAnimationFrame(loop);
   if (document.hidden || lost) { last = now; return; }
@@ -1586,7 +1602,7 @@ function loop(now) {
   last = now;
   adapt(ms);
   tick(Math.min(0.067, ms / 1000));
-  if (fpsBox) { fAcc += ms; fN++; if (fAcc > 500) { fpsBox.textContent = `${(1000 * fN / fAcc).toFixed(0)} fps · ${T.scene.w}×${T.scene.h}${LDR ? ' · 8-bit' : ''}`; fAcc = 0; fN = 0; } }
+  if (fpsBox) updateFps(now);
 }
 
 function pauseView() {
@@ -1599,6 +1615,8 @@ function resumeView() {
   clearControls();
   viewportDirty = true;
   last = 0;
+  fpsStart = null;
+  if (fpsBox) fpsBox.textContent = '';
   sound.resume();
 }
 document.addEventListener('visibilitychange', () => document.hidden ? pauseView() : resumeView());
@@ -1666,7 +1684,6 @@ hint.textContent = isTouch
   ? (window.isSecureContext && !tilt.off ? 'Tilt your phone to steer · one finger to accelerate · two to brake' : 'One finger to accelerate · swipe to steer · two fingers to brake')
   : 'Arrows to drive · Brake + turn to drift · J junctions · Tab worlds · V demo';      // MONDES : N ; PARTIE : P
 if (Q.get('hud') !== '0' && !CAP && !DEMO_OK) hint.classList.add('on');
-if (fpsBox) fpsBox.style.display = 'block';
 
 try {
   errBox.dataset.stage = 'Shaders';

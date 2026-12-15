@@ -29,7 +29,7 @@ if (cover) document.documentElement.classList.add('cover');
 if (!startParams.has('cap') && !startParams.has('source')) {
   const entry = document.createElement('link');
   entry.rel = 'modulepreload';
-  entry.href = './pilotage.js?v=9ba586602165f8';
+  entry.href = './pilotage.js?v=0deb72d15dce27';
   document.head.append(entry);
 }
 </script>
@@ -50,7 +50,6 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh;
 #skip.on { opacity: 1; transition-delay: .6s; }
 html.ecran #skip { visibility: hidden; }
 /* <<< COMPLET */
-#fps { display: none; position: fixed; left: 10px; top: 10px; font: 500 12px/1 Focal, system-ui, sans-serif; color: #fff; text-shadow: 0 1px 6px #000; pointer-events: none; }
 #err h2 { font: italic 900 24px/1 Focal,system-ui,sans-serif; }
 #err p { overflow-wrap:anywhere; }
 #err button { padding:12px 24px; margin-top:1em; border:0; background:#ffff00; font:italic 800 16px Focal,system-ui,sans-serif; color:#070707; cursor:pointer; }
@@ -214,14 +213,14 @@ html.ecran #score, html.ecran #hint, html.ecran #demo { visibility: hidden; }
 @media (max-width: 720px), (max-aspect-ratio: 4/3) { #profil .cols { grid-template-columns: 1fr; } #profil .tot { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* <<< PARTIE */
 </style>
-<link rel="stylesheet" href="src/pilotage.css?v=8">
+<link rel="stylesheet" href="src/pilotage.css?v=9">
 <link rel="stylesheet" href="src/title.css?v=1">
 </head>
 <body>
 <canvas id="c" tabindex="0"></canvas>
 <aside id="telemetry" hidden aria-hidden="true"><em></em><div><b>D1</b><strong>0</strong><small>KM/H</small><i></i></div></aside>
 <div id="hint"></div>
-<div id="fps"></div>
+<div id="fps" aria-hidden="true"></div>
 <div id="err"></div>
 <!-- >>> CRASH -->
 <button id="crashbtn" aria-label="Toggle crash mode" title="Crash mode (C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2.5l2.1 5.2 4.9-2.6-1.6 5.3 5.1 1.6-4.8 2.4 2.6 4.9-5.3-1.5-1.5 5.7-2.6-5-4.6 3 .9-5.5L2 14.6l4.7-2.9-3-4.5 5.4.6z"/></svg></button>
@@ -266,7 +265,7 @@ async function launch() {
   if (showTitle) return import('./title.mjs?v=3');
   if (film) return import('./capture/reel.js');
   if (query.has('cap') || query.has('source')) return import('./src/main.js');
-  const entry = './pilotage.js?v=9ba586602165f8';
+  const entry = './pilotage.js?v=0deb72d15dce27';
   // Un échec réseau peut rester mémorisé pour toute la vie de la page.
   // Seul le téléchargement est repris, jamais une partie déjà initialisée.
   let engine;

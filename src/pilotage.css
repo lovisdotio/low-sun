@@ -16,6 +16,22 @@
 #telemetry em { display: inline-block; font-size: .37em; color: #ffff00; padding: .4em .9em; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .05em; }
 #telemetry em:empty, html.ecran #telemetry, body:has(#top.on, #selecteur.on) #telemetry { display: none; }
 body:has(#skip.on) #telemetry { bottom: calc(max(20px, env(safe-area-inset-bottom)) + 46px); }
+/* Le compteur reste en place pendant un choc, même lorsque le compteur de vitesse s'efface. */
+#fps {
+  position: fixed; left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top));
+  font: 500 12px/1 Focal, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  color: #fff; text-shadow: 0 1px 6px #000; pointer-events: none; user-select: none;
+}
+#fps.compact {
+  left: auto; right: max(12px, env(safe-area-inset-right));
+  top: calc(max(10px, env(safe-area-inset-top)) + 50px);
+  width: 64px; padding: 4px 0; text-align: center; white-space: nowrap;
+  font-size: 14px; font-weight: 850; font-style: italic; text-shadow: none;
+  background: rgba(8,9,11,.84); clip-path: polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);
+}
+#fps.compact::after { content: "FPS"; margin-left: 4px; font-size: 10px; letter-spacing: .04em; color: #ffff00; }
+#fps:empty, html.ecran #fps.compact,
+body:has(#top.on, #selecteur.on, #niv-sel.on, #niv-bilan.on) #fps.compact { display: none; }
 body:has(#demo.on) #skip { visibility: hidden; }
 #demo.on { bottom: max(19px, calc(env(safe-area-inset-bottom) + 9px)); }
 @media (max-width: 900px) {

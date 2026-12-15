@@ -100,6 +100,14 @@ uniform highp sampler2D uDepth;
 uniform vec3 uDof;         // distance de mise au point (m), ouverture (0 : tout est net), rayon maximal du flou (en hauteur d'image)
 float zLin(vec2 uv){ float d = texture(uDepth, uv).r * 2.0 - 1.0; return 20800.0 / (26000.4 - d * 25999.6); }
 float cocDe(float z){ return min(uDof.z, uDof.y * abs(z - uDof.x) / (z * uDof.x)); }
+void addFocusSample(vec2 uv, vec2 offset, float z0, inout vec3 acc, inout float ws) {
+  vec2 q = uv + offset * vec2(1. / uAspect, 1.);
+  float zs = zLin(q);
+  // Le premier plan net ne bave pas sur le fond.
+  float w = zs >= z0 - 0.15 ? 1.0 : clamp(cocDe(zs) / max(length(offset), 1e-4), 0.0, 1.0);
+  acc += dec(texture(uScene, q).rgb) * w;
+  ws += w;
+}
 // <<< PROFONDEUR
 // >>> RÉALISME occlusion ambiante calculée à mi-résolution (AO_FS), lissée ici en respectant les bords (profondeur)
 uniform float uAo;
@@ -110,9 +118,9 @@ vec4 aoLisse(vec2 uv,float z0){
   float inv=1.0/(.043*z0+.05);
   float mass=2.0;
   vec4 c=texture(uAoTex,uv)*mass;
-  const vec2 axis[4]=vec2[4](vec2(1.,0.),vec2(-1.,0.),vec2(0.,1.),vec2(0.,-1.));
   for(int i=0;i<4;i++){
-    vec2 q=uv+axis[i]*t;
+    vec2 stepUV = i < 2 ? vec2(t.x, 0.) : vec2(0., t.y);
+    vec2 q = (i == 0 || i == 2) ? uv + stepUV : uv - stepUV;
     float delta=(zLin(q)-z0)*inv;
     float w=1./(1.+delta*delta);
     c+=texture(uAoTex,q)*w;
@@ -156,21 +164,11 @@ void main(){
     if(c*res.y>1.05){
       vec3 acc=col;
       float ws=1.;
-      // Disque de Poisson déterministe. Aucun bruit d'écran ajouté à la mise au point.
-      const vec2 disk[${apertureSamples}]=vec2[${apertureSamples}](
-        ${Array.from({length:apertureSamples},(_,i)=>{
-          const r=Math.sqrt((i+.5)/apertureSamples),a=i*2.399963;
-          return 'vec2('+F(Math.cos(a)*r)+','+F(Math.sin(a)*r)+')';
-        }).join(',')}
-      );
-      for(int i=0;i<${apertureSamples};i++){
-        vec2 offset=disk[i]*c;
-        float r=length(offset);
-        vec2 q=uv+offset*vec2(1./uAspect,1.);
-        float zs = zLin(q);
-        float w = zs >= z0 - 0.15 ? 1.0 : clamp(cocDe(zs) / max(r, 1e-4), 0.0, 1.0);      // ce qui est devant et net ne bave pas sur le fond
-        acc += dec(texture(uScene, q).rgb) * w; ws += w;
-      }
+      // Mêmes points du disque, émis directement sans tableau local de vec2.
+      ${Array.from({length:apertureSamples},(_,i)=>{
+        const r=Math.sqrt((i+.5)/apertureSamples),a=i*2.399963;
+        return 'addFocusSample(uv, vec2('+F(Math.cos(a)*r)+','+F(Math.sin(a)*r)+')*c, z0, acc, ws);';
+      }).join('\n      ')}
       col = acc / ws;
     }
   }
