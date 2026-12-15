@@ -34,3 +34,83 @@ html.niveau #hint, html.niveau #mondebtn, html.niveau #crashbtn { display: none;
   #demo.on { max-width: calc(100vw - 155px); white-space: normal; }
   body:has(#hint.on) #radio, body:has(#demo.on) #radio { visibility: hidden; }
 }
+
+/* Le dessin des touches est partagé par la carte, les bilans et le profil.
+   Les libellés restent du texte, y compris quand un défi vient de s'ouvrir. */
+body { --key-plate:url("../ui/key-plate.webp") }
+body :is(#runover, #profil, #err, #niv-sel, #niv-bilan) button {
+  box-sizing:border-box; position:relative; isolation:isolate;
+  min-height:46px; padding:12px 14px; border:0; border-radius:0;
+  color:#fff; background:none; box-shadow:none; cursor:pointer;
+  font:italic 900 clamp(12px,1.1vw,17px)/1 Focal,system-ui,sans-serif;
+  letter-spacing:.015em; text-transform:uppercase; text-align:center;
+  text-shadow:0 1px 2px #0007; touch-action:manipulation;
+  transition:transform .12s ease-out;
+}
+body :is(#runover, #profil, #err, #niv-sel, #niv-bilan) button::before {
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:var(--key-plate) center/100% 100% no-repeat;
+  filter:grayscale(1) brightness(.39) contrast(1.57);
+}
+body :is(#runover, #profil, #err, #niv-sel, #niv-bilan) button:is(.sel, :focus-visible),
+body #profil button.pri, body #err button {
+  color:#090908; text-shadow:0 1px 0 #fff5; transform:translateY(-2px);
+}
+body :is(#runover, #profil, #err, #niv-sel, #niv-bilan) button:is(.sel, :focus-visible)::before,
+body #profil button.pri::before, body #err button::before { filter:none }
+body #err button { min-width:160px }
+body #niv-sel button[aria-disabled="true"] { color:#c9c9c9; cursor:default; opacity:.75 }
+body #niv-bilan .bt .auto { height:3px; bottom:17%; clip-path:inset(0 9%); background:#211600; opacity:.78 }
+body #selecteur .carte.sel b {
+  background:var(--key-plate) center/100% 100% no-repeat; padding:.44em 1em;
+  clip-path:none; letter-spacing:0;
+}
+body #selecteur .carte.ici b::after { content:none }
+body #runover .b, body #profil .b { gap:5px; padding:0 }
+body #runover .pan { box-sizing:border-box; width:min(95vw,558px) }
+body #runover button[data-a="world"] { flex:1.65 }
+body #profil button[data-a="top"] { flex:1.65 }
+body #skip { border:0; border-radius:0; padding:12px 26px; color:#100f0d;
+  font:italic 900 12px/1 Focal,system-ui,sans-serif; letter-spacing:0;
+  background:var(--key-plate) center/100% 100% no-repeat; }
+
+/* Un seul atlas pour les quatre états des pictogrammes de conduite. */
+body :is(#crashbtn,#mondebtn,#radiobtn,#nivbtn) {
+  box-sizing:border-box; height:46px; width:46px; padding:0; border:0;
+  border-radius:0; opacity:1; transform:none; box-shadow:none;
+  background:transparent url("../ui/driving.webp") 0 0/200% 200% no-repeat;
+  touch-action:manipulation; transition:transform .12s ease-out;
+}
+body :is(#crashbtn,#radiobtn,#mondebtn) svg { visibility:hidden }
+body #radiobtn { background-position:100% 0 }
+body #crashbtn { background-position:100% 100% }
+body #crashbtn.on { background:transparent url("../ui/driving.webp") 0 100%/200% 200% no-repeat }
+body #nivbtn {
+  width:clamp(118px,calc(100vw - 180px),156px); background:none;
+  line-height:normal; letter-spacing:0;
+}
+body #nivbtn img { width:100%; display:block; pointer-events:none }
+body button:focus-visible { outline:2px solid white; outline-offset:1px }
+@media(hover:hover) {
+  body :is(#crashbtn,#mondebtn,#radiobtn,#nivbtn):hover { transform:translateY(-2px) }
+  body :is(#profil,#niv-sel,#niv-bilan,#runover) button:not([aria-disabled="true"]):hover {
+    color:#090908; text-shadow:none; transform:translateY(-2px);
+  }
+  body :is(#profil,#niv-sel,#niv-bilan,#runover) button:not([aria-disabled="true"]):hover::before { filter:none }
+}
+body :is(#crashbtn,#mondebtn,#radiobtn,#nivbtn):active,
+body :is(#profil,#niv-sel,#niv-bilan,#runover) button:active { transform:scale(.96) }
+@media(max-width:520px) {
+  body #runover .pan { padding-left:12px; padding-right:12px }
+  body :is(#runover,#profil) .b button { padding:9px 6px; letter-spacing:0; font-size:clamp(10px,2.75vw,13px) }
+  body #runover button[data-a="world"] { flex:1.78 }
+  body #runover .b { gap:0 }
+}
+@media(max-height:460px) {
+  body :is(#runover,#profil,#niv-sel,#niv-bilan) button { min-height:39px }
+}
+@media(prefers-reduced-motion:reduce) { body button { transition:none } }
+@media(forced-colors:active) {
+  body :is(#crashbtn,#radiobtn,#mondebtn) svg { visibility:visible }
+  body button { border:1px solid ButtonText }
+}

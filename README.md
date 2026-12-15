@@ -1,23 +1,21 @@
 # Low Sun
 
-A driving and crash game that runs in a browser tab. Raw WebGL2, no engine, no build step.
-A '70s sea-green coupé, five worlds at golden hour and at night, eight crash junctions, and slow-motion pile-ups that you can steer in mid-air.
+Drive a sea-green coupé through four worlds, from the coast at golden hour to the wet streets of Neon Bay. Weave through traffic in free drive or line up a chain reaction in one of eight crash junctions.
 
-**Play it: https://low-sun-five.vercel.app**
+**[Play Low Sun](https://low-sun-five.vercel.app)** · [Night drive](https://low-sun-five.vercel.app/?demo=0&monde=neon) · [Junction map](https://low-sun-five.vercel.app/?mode=carrefour)
 
 ![Low Sun](media/title.jpg)
 
-**Watch the best crashes:** [media/low-sun-best-crashes.mp4](media/low-sun-best-crashes.mp4)
+[Watch the crash trailer](media/low-sun-best-crashes.mp4)
 
-## What's in it
+## Where to drive
 
-- **Crash junctions**: eight challenges (Rush Hour, Gate Queue, Bridge Jam, Work Zone, Tulip Ring, Night Line, Switchback T, Head-On Dike). Hit the traffic as hard as you can. Bronze, silver and gold medals, and each medal unlocks the next junction.
-- **Free drive** with collisions, drifts, jumps and air control. Drift metres, flight metres and full rotations score points.
-- **Five worlds**: Low Sun Coast, Neon Bay, Iron Docks, Red Mesa and Tulip Polder.
-- **Crashes**: a small rigid-body solver with crumple zones, roofs that flatten on landing, detachable parts and a camera director that picks a new angle for each impact.
-- **Sound**: sampled engine and impacts, a funk and disco car radio, and Murphy, the on-board voice, with subtitles.
-- **Demo mode**: the game plays itself until you touch a control.
-- Plays on a computer, with a gamepad or on a phone (tilt to steer).
+- **Low Sun Coast** has cafés, piers and a seafront boulevard in the evening sun.
+- **Neon Bay** takes you under the skyway, past lit shopfronts reflected on wet asphalt.
+- **Iron Docks** winds through the harbour, between container stacks, cranes and wire fences.
+- **Red Mesa** crosses desert canyons on bridges lined with breakable guardrails.
+
+The eight junctions are Rush Hour, Gate Queue, Bridge Jam, Work Zone, Dockside Ring, Night Line, Switchback T and Night Convoy. Earn bronze to open the next junction. Records and medals stay in your browser.
 
 ## Controls
 
@@ -29,34 +27,35 @@ A '70s sea-green coupé, five worlds at golden hour and at night, eight crash ju
 | Roll in mid-air | Left / Right |
 | Crash junctions | J |
 | Worlds | Tab |
-| Watch the demo | V |
+| Watch the demo from the title screen | V |
 | Profile / leaderboard | P / L |
 | Next radio track / mute | R / M |
 | Phone | tilt or swipe to steer, one finger to accelerate, two to brake |
 
-URL options: `?mode=carrefour` opens the junction map, `?demo=1` starts the demo, `?demo=1&monde=neon` the night demo, `?mode=normal` a calm drive.
+From the title screen, use the arrow keys and Enter, a gamepad or the buttons on screen. In demo mode, touch a control to take over. For a direct start, use `?demo=0` for free drive, `?mode=carrefour` for the map, `?demo=1&monde=neon` for the night demo or `?mode=normal` for assisted driving.
 
-## Run it locally
+## Run locally
 
-No dependencies. Serve the folder with any static server:
+Serve the repository root over HTTP.
 
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
 ```
-python3 -m http.server 8000
-```
 
-then open `http://localhost:8000`. The interface font (Focal, a commercial typeface) is not included: drop `Focal-Upright-VF_wght.ttf` next to `index.html` if you have a licence, otherwise the system font is used. Records and progress stay in the browser's local storage.
+Open http://127.0.0.1:8000/ in a WebGL 2 browser. The game includes a ready-to-use engine bundle. The hosted version uses Focal, a commercial typeface. To use a licensed copy, put `Focal-Upright-VF_wght.ttf` next to `index.html`. Otherwise the browser uses a system font.
 
-Offline checks (Node 26): `node tests/check.mjs` runs the eight junctions, the demo and the controls headless, with the real game modules.
+## Work on the game
 
-## How it is made
+- Open `http://127.0.0.1:8000/?demo=0&source=1` to use the ES modules in `src/` directly.
+- After editing the engine or the mesh packs in `decor/`, run `python3 atelier/horizon/assembler.py` from the repository root. Use esbuild 0.28.2 on your PATH or point `ESBUILD_BINARY_PATH` at it. Commit the refreshed `pilotage.js` and `index.html` together.
+- With Node 26, run `node tests/check.mjs` for the offline checks. Add `--glsl` to compile shaders with `glslc`.
+- See [the French technical notes](NOTES-fr.md) and [the capture tools](capture/README.md) for more detail.
 
-- Plain ES modules and WebGL2, 120 Hz simulation clock, adaptive render resolution.
-- The world is described along the road and drawn with instanced geometry. Traffic cars are ray-marched signed distance fields; the player's car is a mesh with clear-coat shading, a live reflection cube and vertex-shader damage.
-- Pedestrians are baked vertex animations that turn into small ragdolls when hit.
-- Title art and interface titles were made with Nano Banana 3, sounds and radio with ElevenLabs, all through fal.
-- `capture/` holds the deterministic film tools: `takes2.mjs` runs hundreds of crashes headless and scores them, `edit_best.js` is the cut of the trailer.
+## Rendering and simulation
 
-Source comments and `NOTES-fr.md` are in French.
+The simulation runs at 120 Hz. WebGL 2 draws the street with instanced geometry and loads the detailed props for the active world. The player car is a mesh. Nearby traffic uses signed distance fields. Both share the same shader functions for creases, roof collapse and bent panels. Detached panels keep the shape they had at impact. Roadside barriers break into sections.
+
+The title art and interface graphics were made with Nano Banana 3. The audio includes engine and impact samples, radio tracks and Murphy’s voice.
 
 ## Licence
 

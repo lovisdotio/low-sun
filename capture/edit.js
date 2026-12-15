@@ -13,7 +13,7 @@ const clips=[
   [6, 'neon',  'mode=carrefour&niveau=6&nbot=vise&tout=1',[
     [21,604,644], [59,646,850], [40,902,1026]
   ]],
-  [3, 'polder','mode=carrefour&niveau=8&nbot=vise&tout=1',[
+  [3, 'neon','mode=carrefour&niveau=8&nbot=vise&tout=1',[
     [24,692,738], [85,740,939], [26,1119,1174]
   ]],
   [4, 'neon',  'demo=1&s0=3400',[

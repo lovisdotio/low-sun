@@ -1,5 +1,7 @@
 // Mode crash : collisions réelles, voitures accidentées en corps rigides, tôle froissée, effets, ralenti et caméra de crash.
 // Tout vit ici (et dans crash_phys.js, crash_cam.js, sh_fx.js) ; les fichiers existants n'appellent ce module que par de petits blocs « CRASH ».
+import { bodyUniforms, recordImpact, roofContact, freezePanel } from './bodywork.js';
+import { panelGeometry, panelId } from './panels.js';
 import { Program } from './glx.js';
 import { steerRoll } from './pilotage.js';
 import { FX_VS, FX_FS, SKID_VS, SKID_FS, DEB_VS, DEB_FS } from './sh_fx.js';
@@ -8,7 +10,7 @@ import { G, HL, HW, FL, FW, HC, BOXY, BOXH, WALL, WHEELS, mkRigid, derive, setUp
 import { CrashCam } from './crash_cam.js';
 // >>> DEMAIN-VISUEL couleur de la poussière soulevée par un gros choc, selon le monde
 import { MONDE } from './monde.js';
-const POUSS = { cote: [0.62, 0.54, 0.42], port: [0.46, 0.43, 0.40], canyon: [0.66, 0.40, 0.25], polder: [0.52, 0.50, 0.42], neon: [0.30, 0.28, 0.32] }[MONDE.id] || [0.56, 0.52, 0.46];
+const POUSS = { cote: [0.62, 0.54, 0.42], port: [0.46, 0.43, 0.40], canyon: [0.66, 0.40, 0.25], neon: [0.30, 0.28, 0.32] }[MONDE.id] || [0.56, 0.52, 0.46];
 // <<< DEMAIN-VISUEL
 import { cageCede, cagePose, cageEchelle } from './cage.js';      // CAGE
 // >>> ENGINS
@@ -30,7 +32,7 @@ const GRACE = 6.0;
 // <<< FREINS
 const KF = 1.0e6, KR = 0.8e6, KSIDE = 1.6e6;     // raideur des zones de froissement (N/m)
 // >>> EFFETS davantage de sortes de particules (voir sh_fx.js) : un quatrième attribut par instance, trois champs de plus, davantage de débris
-const MAXP = 3200, PSTR = 16, MAXSK = 1700, MAXD = 250, DSTR = 16;
+const MAXP = 3200, PSTR = 16, MAXSK = 1700, MAXD = 250, DSTR = 20;
 const PF = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'life', 'max', 'size', 'r', 'g', 'b', 'a', 'rot', 'vrot', 'aux', 'kind', 'hits', 'gy', 'typ', 'heat', 'seed'];
 // groupe de dessin de chaque sorte de particule : 0 opaques (verre, écailles, gouttes), 1 lueurs, 2 ondes au sol, 3 fumées et flammes, 4 étincelles et éclairs
 const GRP = [4, 0, 0, 3, 3, 0, 4, 2, 1];
@@ -127,6 +129,7 @@ export class Crash {
       h: new Float32Array(MAXD * 3), col: new Float32Array(MAXD * 4), life: new Float32Array(MAXD), rest: new Uint8Array(MAXD),
       kind: new Uint8Array(MAXD), idx: new Uint8Array(MAXD), own: new Int32Array(MAXD), hero: new Uint8Array(MAXD), ctr: new Float32Array(MAXD * 3), tHit: new Float32Array(MAXD), g: new Float32Array(MAXD) };
     // >>> EFFETS sorte fine d'un éclat (1 morceau de pare-chocs, 2 enjoliveur, 3 optique de feu) ; secondes pendant lesquelles la pièce brûle encore
+    D.fold = Array(MAXD).fill(null);
     D.sub = new Uint8Array(MAXD); D.feu = new Float32Array(MAXD); this._dp = -1;
     // <<< EFFETS
     this.piecesJoueurAilleurs = false;            // vrai : un autre rendu dessine les pièces de la voiture du joueur (voir pieces())
@@ -189,14 +192,20 @@ export class Crash {
     // <<< EFFETS
     if (this.playerDyn) this.replace();
     this.cam.stop();
-    this.slowHold = 0; this.fadePhase = 0; this.fade = 0;
+    this.tempsNormal(); this.fadePhase = 0; this.fade = 0;
   }
 
   // ---------- temps ----------
+  tempsNormal() {
+    this.ts = 1;
+    this.slowHold = 0;
+    this.slowRun = 0;
+    this.slowTarget = 0.2;
+  }
   scaleDt(dt) {
     this.tReal += dt;
-    // >>> CAMÉRAS rythme du ralenti : entrée en rampe (elle commence un instant avant le choc, voir guette()), sortie en rampe longue,
-    // d'abord douce puis franche ; entre deux chocs d'un carambolage le temps reprend, et replonge au choc suivant
+    // Le premier ralenti vient du contact. Les chocs suivants conservent
+    // leurs rampes et la sortie progressive du plan de crash.
     if (this.slowHold > 0 && this.slowRun < 7.5) {      // DURÉE : Lovis veut des crashs qui durent un peu plus longtemps
       this.ts += (this.slowTarget - this.ts) * (1 - Math.exp(-dt / 0.085));
       this.slowHold -= dt; this.slowRun += dt;
@@ -771,7 +780,7 @@ export class Crash {
       const a = this.toWorld(b.scrS, b.scrD, this._b), v = this.velWorld(a.th, b.vs, b.vd, this._v);
       while (b.eSp > 1) { b.eSp -= 1; this.spark(a.x + (this.rnd() - 0.5) * 0.5, b.scrY + 0.02, a.z + (this.rnd() - 0.5) * 0.5, v.vx * 0.6, v.vz * 0.6, 2.5 + b.scr * 0.12); }
       this.scrapeLvl = Math.max(this.scrapeLvl, Math.min(1, b.scr / 22));
-      if (b.upY < 0.2) { dm.roof = Math.min(0.24, dm.roof + dt * b.scr * 0.004); dm.any = true; if (dm.glass < 2 && b.scr > 6) { dm.glass = 2; this.glassBurst(a.x, 0.5, a.z, v.vx, v.vz, 40, 3); } }
+      if (b.upY < 0.2) { roofContact(dm); dm.roof = Math.min(0.24, dm.roof + dt * b.scr * 0.004); dm.any = true; if (dm.glass < 2 && b.scr > 6) { dm.glass = 2; this.glassBurst(a.x, 0.5, a.z, v.vx, v.vz, 40, 3); } }
     }
     // fuite : un filet sombre tant que ça roule, une flaque qui s'étale à l'arrêt
     if (dm.leak > 0 && !b.air && b.upY > 0.3) {
@@ -1258,8 +1267,8 @@ export class Crash {
     // Une caisse légère absorbe davantage qu'un camion, une collision
     // symétrique entre deux voitures identiques garde le partage 50/50.
     const partA = clamp(B.m / (A.m + B.m), 0.26, 0.74);
-    const sa = this.crush(A, c.px, c.py, c.pz, -nx, -ny, -nz, dE * partA, sev);
-    const sb = this.crush(B, c.px, c.py, c.pz, nx, ny, nz, dE * (1 - partA), sev);
+    const sa = this.crush(A, c.px, c.py, c.pz, -nx, -ny, -nz, dE * partA, sev, B);
+    const sb = this.crush(B, c.px, c.py, c.pz, nx, ny, nz, dE * (1 - partA), sev, A);
     // la tôle marque aussi aux autres points de contact
     if (sev > 4) for (let i = 1; i < nc && i < 4; i++) { const q = L[i]; if (Math.hypot(q.px - c.px, q.py - c.py, q.pz - c.pz) < 0.7) continue; this.dentAt(A, q.px, q.py, q.pz, clamp(sev * 0.004, 0.02, 0.09)); this.dentAt(B, q.px, q.py, q.pz, clamp(sev * 0.004, 0.02, 0.09)); }
     // les caisses écrasées se rapprochent d'autant : la tôle enfoncée laisse entrer ce qui l'a enfoncée, sans vide ni traversée
@@ -1367,9 +1376,9 @@ export class Crash {
   }
   // L'énergie E (joules) absorbée par la voiture X, frappée au point P dans la direction (fx, fy, fz).
   // Renvoie le raccourcissement gagné le long de son axe (pour rapprocher les caisses).
-  crush(X, px, py, pz, fx, fy, fz, E, sev) {
+  crush(X, px, py, pz, fx, fy, fz, E, sev, other = null) {
     if (X.g) return this.crushEngin(X, px, py, pz, fx, fy, fz, E, sev);      // ENGINS
-    const R = X.R, dm = X.dm;
+    const R = X.R, dm = X.dm, roofBefore = dm.roof;
     const dx = px - X.d, dy = py - X.y, dz = pz - X.s;
     const lx = clamp(R[0] * dx + R[3] * dy + R[6] * dz, -0.95, 0.95), ly = clamp(R[1] * dx + R[4] * dy + R[7] * dz + HC, 0.15, 1.3), lz = clamp(R[2] * dx + R[5] * dy + R[8] * dz, -2.3, 2.3);
     const nlx = R[0] * fx + R[3] * fy + R[6] * fz, nly = R[1] * fx + R[4] * fy + R[7] * fz, nlz = R[2] * fx + R[5] * fy + R[8] * fz;
@@ -1414,6 +1423,7 @@ export class Crash {
     for (let i = 0; i < 4; i++) if (sev > 8 && Math.hypot(lx - WHEELS[i][0], lz - WHEELS[i][1]) < 0.85) dm.wheels[i] = Math.max(dm.wheels[i], clamp((sev - 8) / 13, 0.25, 1));
     if (sev > 7) dm.glass = Math.max(dm.glass, 1);
     if (sev > 19 && dm.glass < 2) dm.glass = 2;
+    recordImpact(X, this.tSim, lx, ly, lz, nlx, nly, nlz, E, sev, other && (other.g && other.c1 || this.paintOf(other)), roofBefore);
     if (sev > 6.5 && lz > 1.7 && dm.bumpF === 0) { dm.bumpF = clamp(0.3 + sev * 0.03, 0.4, 1); dm.hangF = lx >= 0 ? 1 : -1; dm.tF = 0.5 + this.rnd() * 2.4; if (sev > 20) this.dropBumper(X, 1); }
     // ce qui part pour de bon : une roue prise dans le choc, le capot d'un nez enfoncé, le coffre, une portière, un rétroviseur
     { const P = dm.parts, lat = Math.abs(nlx) > 0.6 && Math.abs(nlz) <= 0.55;
@@ -1475,6 +1485,7 @@ export class Crash {
     D.q[i * 4] = q[0]; D.q[i * 4 + 1] = q[1]; D.q[i * 4 + 2] = q[2]; D.q[i * 4 + 3] = q[3];
     const sw = kind === 1 ? 4 : kind === 2 ? 5 : 7;
     D.w[i * 3] = w[0] + (this.rnd() - 0.5) * sw; D.w[i * 3 + 1] = w[1] + (this.rnd() - 0.5) * sw; D.w[i * 3 + 2] = w[2] + (this.rnd() - 0.5) * sw;
+    D.fold[i]=freezePanel(X,kind,idx,X===pb,this.tSim);
     D.idx[i] = idx; D.own[i] = X.id; D.hero[i] = X === pb ? 1 : 0;
     D.ctr[i * 3] = cx; D.ctr[i * 3 + 1] = cy; D.ctr[i * 3 + 2] = cz;
     // >>> CAMÉRAS une roue, un capot ou un pare-chocs qui s'envole : la caméra le suivra peut-être un instant
@@ -1505,6 +1516,7 @@ export class Crash {
     if (b.upY < -0.22 && !b.g && vin > 3.6) {
       // Le pavillon plie au premier appui, même sans la déformation en cage.
       dm.any = true;
+      roofContact(dm);
       dm.roof = Math.min(0.24, Math.hypot(dm.roof, (vin - 3) * 0.019));
       dm.glass = Math.max(dm.glass, vin > 7 ? 2 : 1);
       this.dent(b, clamp(-b.R[3] * 1.4, -0.71, 0.71), 1.18, clamp(-b.R[5], -0.9, 0.7), dm.roof * 0.55, 0.28);
@@ -1613,6 +1625,7 @@ export class Crash {
     D.col[i * 4] = r; D.col[i * 4 + 1] = g; D.col[i * 4 + 2] = b; D.col[i * 4 + 3] = mat;
     D.life[i] = life; D.rest[i] = 0; D.kind[i] = kind; D.idx[i] = 0; D.own[i] = 0; D.hero[i] = 0; D.tHit[i] = 0.25; D.g[i] = this.gAt(s, d);
     // >>> EFFETS
+    D.fold[i]=null;
     D.sub[i] = 0; D.feu[i] = 0; this._dp = i;
     // <<< EFFETS
     D.ctr[i * 3] = D.ctr[i * 3 + 1] = D.ctr[i * 3 + 2] = 0;
@@ -1633,6 +1646,7 @@ export class Crash {
       const R = [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz), 2 * (qx * qz + qw * qy), 2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qw * qx), 2 * (qx * qz - qw * qy), 2 * (qy * qz + qw * qx), 1 - 2 * (qx * qx + qy * qy)];
       for (let c = 0; c < 3; c++) { const ax = R[c], ay = R[3 + c], az = R[6 + c]; e.rot[c * 3] = ct * ax + st * az; e.rot[c * 3 + 1] = ay; e.rot[c * 3 + 2] = -st * ax + ct * az; }
       e.pos[0] = a.x - w.origin.x; e.pos[1] = D.y[i]; e.pos[2] = a.z - w.origin.z;
+      e.fold = D.fold[i];
       e.sorte = PIECES[k].nom; e.rang = D.idx[i]; e.joueur = D.hero[i] === 1; e.voiture = D.own[i]; e.repos = D.rest[i] === 1;
       e.centre[0] = D.ctr[i * 3]; e.centre[1] = D.ctr[i * 3 + 1]; e.centre[2] = D.ctr[i * 3 + 2];
       e.demi[0] = D.h[i * 3]; e.demi[1] = D.h[i * 3 + 1]; e.demi[2] = D.h[i * 3 + 2];
@@ -1749,6 +1763,7 @@ export class Crash {
           D.s[i] = D.s[j]; D.d[i] = D.d[j]; D.y[i] = D.y[j]; D.life[i] = D.life[j]; D.rest[i] = D.rest[j];
           D.kind[i] = D.kind[j]; D.idx[i] = D.idx[j]; D.own[i] = D.own[j]; D.hero[i] = D.hero[j]; D.tHit[i] = D.tHit[j]; D.g[i] = D.g[j];
           // >>> EFFETS
+          D.fold[i]=D.fold[j];
           D.sub[i] = D.sub[j]; D.feu[i] = D.feu[j];
           // <<< EFFETS
           for (let k = 0; k < 3; k++) { D.v[i * 3 + k] = D.v[j * 3 + k]; D.w[i * 3 + k] = D.w[j * 3 + k]; D.h[i * 3 + k] = D.h[j * 3 + k]; D.ctr[i * 3 + k] = D.ctr[j * 3 + k]; }
@@ -2343,7 +2358,7 @@ export class Crash {
 
   // Dessin de toutes les particules et des lueurs, en cinq groupes : opaques (verre, écailles, gouttes), lueurs portées sur le décor, ondes au sol,
   // fumées et flammes (triées de la plus lointaine à la plus proche, recouvrement borné), étincelles et éclairs.
-  drawFx(setCommon, ox, oz) {
+  drawFx(setCommon, ox, oz, scene) {
     const gl = this.gl, P = this.P, B = this.fxBuf, cam = this.camRef, nL = this.lum.length + this.nLumFeu;
     if (!P.n && !nL) return;
     const idx = this._idx || (this._idx = new Uint16Array(MAXP)), key = this._key || (this._key = new Float32Array(MAXP)), cnt = this._cnt || (this._cnt = [0, 0, 0, 0, 0]);
@@ -2409,7 +2424,7 @@ export class Crash {
     // la profondeur de la scène : la fumée s'y fond, les lueurs y retrouvent ce qu'elles éclairent
     let soft = null;
     if (nS || nL || eclair) {
-      soft = this.depthCopy();
+      soft = this.depthCopy(scene);
       if (soft) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, soft.tex); this.pFx.set('uDepth', 7); this.pFx.set('uSoft', 1 / soft.w, 1 / soft.h, 1); }
     }
     gl.enable(gl.BLEND); gl.depthMask(false);
@@ -2566,6 +2581,7 @@ export class Crash {
     this.calm = droit ? this.calm + dt : 0;
     if (droit && this.calm > 0.35 && this.tDyn > 0.5 && this.slowHold <= 0) {
       this.playerDyn = false; this.redresse = false; pb.free = false; this.stats.reprises++;
+      this.tempsNormal();
       p.s = pb.s; p.d = clamp(pb.d, -6.5, 6.5); p.yaw = clamp(pb.yaw, -0.3, 0.3); p.v = Math.max(0, vf); p.brake = 0;
       return;
     }
@@ -2632,22 +2648,11 @@ export class Crash {
   // <<< CARAMBOLAGE
 
   // >>> CAMÉRAS
-  // La caméra devance les chocs. Une voiture arrive sur le tas et ne pourra pas s'arrêter : on coupe sur elle un instant avant qu'elle
-  // ne tape, et le ralenti s'installe en rampe juste avant le choc. Même rampe pour le tout premier choc du joueur, encore au volant.
+  // Anticipation des seuls impacts secondaires, pendant un crash déjà filmé.
+  // Une voiture qui entre dans notre file peut encore être évitée.
   guette() {
-    const C = this.cam, pb = this.pb, w = this.world, p = w.p;
-    if (!this.playerDyn) {
-      if (p.v < 18 || this.slowHold > 0.1) return;
-      // le joueur va percuter l'arrière ou l'avant d'une voiture dans son couloir : le temps commence à ralentir quelques images avant
-      for (const c of w.traffic) {
-        const g = c.s - p.s, clos = p.v - c.cur * c.dir;
-        if (g < 4.9 || g > 16 || Math.abs(c.d - p.d) > 1.25 || clos < 9 || (g - 4.9) / clos > 0.13) continue;
-        this.slowHold = 0.2; this.slowTarget = 0.42;
-        return;
-      }
-      return;
-    }
-    if (!C.on) return;
+    const C = this.cam, pb = this.pb, w = this.world;
+    if (!this.playerDyn || !C.on) return;
     let X = null, tb = 1e9, sv = 0;
     for (const c of w.traffic) {
       if (c.body || !(c.ttc < 0.8) || this.tSim - c.obsT > 0.05 || !c.obs || Math.abs(c.s - pb.s) > 75) continue;
@@ -2703,6 +2708,7 @@ export class Crash {
       if (!ok) s += 10;
     }
     this.playerDyn = false; this.stats.remises++;
+    this.tempsNormal();
     p.slip = p.slipRate = p.springRoll = p.springPitch = 0;
     p.s = s; p.d = d; p.yaw = 0; p.v = 9; p.steer = 0; p.roll = 0; p.pitch = 0; p.brake = 0; p.acc = 0;
     Object.assign(pb, { s, d, y: HC, vs: 9, vd: 0, vy: 0, sleep: false, still: 0, air: false, wasAir: false, vyMin: 0, smoke: 0, crF: 0, crR: 0, dig: 0, free: false, flipped: false, dm: mkDamage() });
@@ -2793,6 +2799,7 @@ export class Crash {
     }
     if (!X || !(X.dm.any || (X !== this.pb && X.age > 1.0))) { prog.set('uDmgOn', 0); return; }
     const o = this.damageOf(X), D = o.dents;
+    bodyUniforms(prog, X, o, this.tSim);
     prog.set('uDmgOn', 1);
     prog.set('uDmgA', D[0], D[1], D[2], D[3]); prog.set('uDmgB', D[4], D[5], D[6], D[7]);
     prog.set('uDmgC', D[8], D[9], D[10], D[11]); prog.set('uDmgD', D[12], D[13], D[14], D[15]);
@@ -2840,50 +2847,31 @@ export class Crash {
     this.fxVao = mk(PSTR, 4);
     // <<< EFFETS
     this.skVao = mk(8, 2);
-    // cube : 6 faces, position et normale
-    const cv = [];
-    const F = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-    for (const n of F) {
-      const u = n[0] ? [0, 1, 0] : [1, 0, 0], v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
-      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) cv.push(n[0] + u[0] * a + v[0] * b, n[1] + u[1] * a + v[1] * b, n[2] + u[2] * a + v[2] * b, n[0], n[1], n[2]);
-    }
-    const va = gl.createVertexArray();
-    gl.bindVertexArray(va);
-    const cb = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, cb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cv), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
-    const ib = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferData(gl.ARRAY_BUFFER, 64, gl.DYNAMIC_DRAW);
-    for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(2 + i); gl.vertexAttribPointer(2 + i, 4, gl.FLOAT, false, DSTR * 4, i * 16); gl.vertexAttribDivisor(2 + i, 1); }
+    // Une géométrie par pièce, indépendante des formes de collision.
+    // Le tampon de travail est réutilisé pour tous les chocs, même sur mobile.
+    this.flights = panelGeometry().map(vertices => {
+      const va=gl.createVertexArray(),ib=gl.createBuffer(),vb=gl.createBuffer();
+      gl.bindVertexArray(va);
+      gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);
+      gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);
+      gl.bindBuffer(gl.ARRAY_BUFFER,ib);
+      gl.bufferData(gl.ARRAY_BUFFER,DSTR*4,gl.DYNAMIC_DRAW);
+      for(let i=0;i<DSTR/4;i++){
+        gl.enableVertexAttribArray(i+2);gl.vertexAttribPointer(i+2,4,gl.FLOAT,false,DSTR*4,i*16);
+        gl.vertexAttribDivisor(i+2,1);
+      }
+      return {va,ib,count:vertices.length/7,first:-1};
+    });
     gl.bindVertexArray(null);
-    this.dbVao = { va, ib };
-    // roue : un vrai cylindre d'axe x (24 pans), flancs et bande de roulement
-    const wv = [], NS = 24;
-    for (let i = 0; i < NS; i++) {
-      const a0 = i / NS * 6.2831853, a1 = (i + 1) / NS * 6.2831853, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-      wv.push(-1, c0, s0, 0, c0, s0, 1, c0, s0, 0, c0, s0, 1, c1, s1, 0, c1, s1, -1, c0, s0, 0, c0, s0, 1, c1, s1, 0, c1, s1, -1, c1, s1, 0, c1, s1);
-      for (const sx of [1, -1]) wv.push(sx, 0, 0, sx, 0, 0, sx, c0, s0, sx, 0, 0, sx, c1, s1, sx, 0, 0);
-    }
-    this.whN = wv.length / 6;
-    const va2 = gl.createVertexArray();
-    gl.bindVertexArray(va2);
-    const wb = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, wb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(wv), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
-    const ib2 = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, ib2); gl.bufferData(gl.ARRAY_BUFFER, 64, gl.DYNAMIC_DRAW);
-    for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(2 + i); gl.vertexAttribPointer(2 + i, 4, gl.FLOAT, false, DSTR * 4, i * 16); gl.vertexAttribDivisor(2 + i, 1); }
-    gl.bindVertexArray(null);
-    this.whVao = { va: va2, ib: ib2 };
+    this.dbVao=this.flights[0];
+    this.dbNext=new Int16Array(MAXD);
     this.dcp = null; this.softOk = true;
   }
   // Copie de la profondeur de la scène dans une texture : la fumée s'y fond au lieu de couper net les carrosseries.
-  depthCopy() {
+  depthCopy({fb, w, h}) {
     const gl = this.gl;
     if (!this.softOk) return null;
-    const fb = gl.getParameter(gl.FRAMEBUFFER_BINDING), vp = gl.getParameter(gl.VIEWPORT), w = vp[2], h = vp[3];
     let S = this.dcp;
     if (!S || S.w !== w || S.h !== h) {
       if (S) { gl.deleteTexture(S.tex); gl.deleteFramebuffer(S.fb); }
@@ -2906,7 +2894,7 @@ export class Crash {
     if (!this.softChecked) { this.softChecked = true; if (gl.getError() !== gl.NO_ERROR) { this.softOk = false; return null; } }
     return S;
   }
-  draw(setCommon) {
+  draw(setCommon, scene) {
     const gl = this.gl, P = this.P, D = this.D;
     if (!P.n && !this.nSk && !D.n) return;
     const ox = this.world.origin.x, oz = this.world.origin.z;
@@ -2926,16 +2914,21 @@ export class Crash {
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
     if (D.n) {
-      // deux passes sur le même tampon : les boîtes, puis les roues (cylindres)
-      const B = this.dbBuf;
-      gl.disable(gl.BLEND); gl.depthMask(true);
-      let pret = false;
-      for (let pass = 0; pass < 2; pass++) {
-        let n = 0;
-        for (let i = 0; i < D.n; i++) {
-          // >>> EFFETS (un enjoliveur se dessine avec le cylindre des roues)
-          if ((D.kind[i] === 1 || D.sub[i] === 2) !== (pass === 1) || (D.hero[i] && this.piecesJoueurAilleurs)) continue;
-          // <<< EFFETS
+      // Regrouper les triangles par modèle en un passage, même à la limite
+      // de 250 pièces. Les poses, les durées et les rebonds viennent de D.
+      const B=this.dbBuf, next=this.dbNext;
+      for(const mesh of this.flights)mesh.first=-1;
+      for(let i=D.n-1;i>=0;i--){
+        if(D.hero[i] && this.piecesJoueurAilleurs)continue;
+        const mesh=this.flights[panelId(D.kind[i],D.sub[i],D.col[i*4+3],D.h[i*3],D.h[i*3+2])];
+        next[i]=mesh.first;mesh.first=i;
+      }
+      gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.depthMask(true);
+      setCommon(this.pDb);
+      for(const V of this.flights){
+        if(V.first<0)continue;
+        let n=0;
+        for(let i=V.first;i>=0;i=next[i]){
           const o = n++ * DSTR, a = this.toWorld(D.s[i], D.d[i], this._b), c1 = Math.cos(a.th * 0.5), s1 = Math.sin(a.th * 0.5);
           const qw = D.q[i * 4], qx = D.q[i * 4 + 1], qy = D.q[i * 4 + 2], qz = D.q[i * 4 + 3];
           B[o] = a.x - ox; B[o + 1] = D.y[i]; B[o + 2] = a.z - oz; B[o + 3] = D.h[i * 3];
@@ -2943,20 +2936,25 @@ export class Crash {
           B[o + 8] = D.col[i * 4]; B[o + 9] = D.col[i * 4 + 1]; B[o + 10] = D.col[i * 4 + 2]; B[o + 11] = D.col[i * 4 + 3];
           B[o + 12] = D.h[i * 3 + 1]; B[o + 13] = D.h[i * 3 + 2]; B[o + 14] = D.kind[i]; B[o + 15] = 0;
           // >>> EFFETS sorte fine ; une pièce calcinée rougeoie tant qu'elle brûle
-          B[o + 15] = D.sub[i];
+          // -1 indique la pièce symétrique (gauche ou arrière).
+          const flip=D.kind[i]===5 ? D.idx[i]===1 :
+            (D.kind[i]===4 || D.kind[i]===6) && !D.idx[i];
+          B[o + 15] = flip ? -1 : D.sub[i];
+          const fold=D.fold[i];
+          if(fold){
+            B[o+16]=fold.amount; B[o+17]=fold.pos; B[o+18]=fold.slope; B[o+19]=fold.side;
+          }else B[o+16]=B[o+17]=B[o+18]=B[o+19]=0;
           if (D.col[i * 4 + 3] > 3.5) B[o + 8] = Math.min(1, D.feu[i] / 1.2);
           // <<< EFFETS
         }
-        if (!n) continue;
-        if (!pret) { setCommon(this.pDb); pret = true; }
-        const V = pass ? this.whVao : this.dbVao;
         gl.bindVertexArray(V.va);
-        gl.bindBuffer(gl.ARRAY_BUFFER, V.ib); gl.bufferData(gl.ARRAY_BUFFER, B.subarray(0, n * DSTR), gl.DYNAMIC_DRAW);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, pass ? this.whN : 36, n);
+        gl.bindBuffer(gl.ARRAY_BUFFER,V.ib);
+        gl.bufferData(gl.ARRAY_BUFFER,B,gl.DYNAMIC_DRAW,0,n*DSTR);
+        gl.drawArraysInstanced(gl.TRIANGLES,0,V.count,n);
       }
     }
     // >>> EFFETS toutes les particules et les lueurs (voir drawFx())
-    this.drawFx(setCommon, ox, oz);
+    this.drawFx(setCommon, ox, oz, scene);
     // <<< EFFETS
     gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(null);

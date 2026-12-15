@@ -1,34 +1,92 @@
 // Petits outils WebGL2 : programmes, cibles de rendu, matrices.
 
-function compile(gl, type, src, name) {
+// Envoyer toutes les compilations et liaisons avant la première lecture synchrone.
+// Une même étape (p. ex. le sommet des passes plein écran) ne compile qu'une fois.
+const batches = new WeakMap();
+export function beginPrograms(gl) {
+  const ext = gl.getExtension('KHR_parallel_shader_compile');
+  batches.set(gl, { completion: ext?.COMPLETION_STATUS_KHR, programs: [], vs: new Map(), fs: new Map() });
+}
+function compile(gl, type, src, cache) {
+  if (cache.has(src)) return cache.get(src);
   const sh = gl.createShader(type);
+  if (!sh) throw new Error('Could not allocate a WebGL shader');
   gl.shaderSource(sh, src);
   gl.compileShader(sh);
+  cache.set(src, sh);
+  return sh;
+}
+function checkShader(gl, sh, name, stage) {
   if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
     const log = gl.getShaderInfoLog(sh) || '';
-    const lines = src.split('\n');
+    const lines = (gl.getShaderSource(sh) || '').split('\n');
     const m = /ERROR: \d+:(\d+)/.exec(log);
     let ctx = '';
     if (m) {
       const n = +m[1];
       ctx = lines.slice(Math.max(0, n - 4), n + 2).map((l, i) => (Math.max(0, n - 4) + i + 1) + ': ' + l).join('\n');
     }
-    throw new Error(`Shader ${name} ${type === gl.VERTEX_SHADER ? 'VS' : 'FS'}\n${log}\n${ctx}`);
+    throw new Error(`Shader ${name} ${stage}\n${log}\n${ctx}`);
   }
-  return sh;
+}
+
+export async function finishPrograms(gl, capture = false) {
+  const { programs, completion, vs, fs } = batches.get(gl);
+  batches.delete(gl);
+  gl.flush();
+  try {
+    // En capture, les minuteries et RAF peuvent être gelées jusqu'à __ready.
+    // Le contrôle LINK_STATUS suffit alors, y compris sans extension.
+    const nextFrame = () => new Promise(resolve => setTimeout(resolve, 8));
+    let slice = performance.now();
+    const limit = slice + 30000;
+    for (const pr of programs) {
+      if (!capture && completion != null) {
+        while (performance.now() < limit && !gl.getProgramParameter(pr.p, completion)) {
+          if (gl.isContextLost()) throw new Error('WebGL context lost');
+          await nextFrame();
+          slice = performance.now();
+        }
+      }
+      pr.reflect();
+      if (!capture && performance.now() - slice > 8 && pr !== programs[programs.length - 1]) {
+        await nextFrame();
+        slice = performance.now();
+      }
+    }
+  } finally {
+    for (const pr of programs) {
+      gl.detachShader(pr.p, pr.vert);
+      gl.detachShader(pr.p, pr.frag);
+      pr.vert = pr.frag = null;
+    }
+    for (const sh of vs.values()) gl.deleteShader(sh);
+    for (const sh of fs.values()) gl.deleteShader(sh);
+  }
 }
 
 export class Program {
   constructor(gl, vs, fs, name) {
     this.gl = gl;
     this.name = name;
-    const p = gl.createProgram();
-    gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs, name));
-    gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs, name));
+    const batch = batches.get(gl);
+    const p = this.p = gl.createProgram();
+    if (!p) throw new Error('Could not allocate WebGL program ' + name);
+    this.vert = compile(gl, gl.VERTEX_SHADER, vs, batch.vs);
+    this.frag = compile(gl, gl.FRAGMENT_SHADER, fs, batch.fs);
+    gl.attachShader(p, this.vert);
+    gl.attachShader(p, this.frag);
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`Link ${name}: ${gl.getProgramInfoLog(p)}`);
-    this.p = p;
-    this.u = {};
+    batch.programs.push(this);
+  }
+  reflect() {
+    const {gl, p, name} = this;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      checkShader(gl, this.vert, name, 'VS');
+      checkShader(gl, this.frag, name, 'FS');
+      throw new Error(`Link ${name}: ${gl.getProgramInfoLog(p)}`);
+    }
+    this.u = Object.create(null);
     const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) {
       const info = gl.getActiveUniform(p, i);
@@ -59,7 +117,8 @@ export class Program {
 export function makeTexture(gl, w, h, { internal, format, type, filter = gl.LINEAR, wrap = gl.CLAMP_TO_EDGE, data = null, mips = false }) {
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+  if (data === null && !mips) gl.texStorage2D(gl.TEXTURE_2D, 1, internal, w, h);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter === gl.NEAREST ? gl.NEAREST : gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
@@ -79,7 +138,7 @@ export function makeTarget(gl, w, h, fmt, depth = false) {
     // PROFONDEUR : la profondeur dans une texture, pour le flou de mise au point
     depthTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, depthTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depthTex, 0);

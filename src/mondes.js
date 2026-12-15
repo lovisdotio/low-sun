@@ -67,7 +67,7 @@ function ponton(w, S, d0, gris, garde, pil, lampe, deco) {
   w.addBox(S, dm, -0.42, 10.6, 0.42, L, 6, gris, 0.35);
   for (const o of [-5.15, 5.15]) {
     w.addBox(S + o, dm, 0.0, 0.30, 0.14, L, 6, [0.46, 0.44, 0.41], 0.4);
-    w.addBox(S + o, dm, 0.14, 0.05, 0.95, L, 10, garde, 0.5);
+    w.addRail(S + o, dm, 0.14, 0.05, 0.95, L, garde);
   }
   for (let d = d0 + 8; d < 140; d += 14) for (const o of [-4.5, 4.5]) { const y0 = pil(S + o, d); if (y0 < -0.6) w.addBox(S + o, d, y0, 0.55, -0.42 - y0, 0.55, 6, [0.22, 0.21, 0.20], 0.3); }
   for (let i = 0; i * 20 + d0 + 10 < 140; i++) {
@@ -81,26 +81,14 @@ function ponton(w, S, d0, gris, garde, pil, lampe, deco) {
   const de = 143.2 + 11;
   w.addBox(S, de, -0.42, 30, 0.42, 22, 6, gris, 0.35);
   for (const [o, q] of [[-13, -9], [13, -9], [-13, 9], [13, 9], [0, 9]]) { const y0 = pil(S + o, de + q); if (y0 < -0.6) w.addBox(S + o, de + q, y0, 0.6, -0.42 - y0, 0.6, 6, [0.22, 0.21, 0.20], 0.3); }
-  for (const o of [-14.9, 14.9]) w.addBox(S + o, de, 0.0, 0.05, 1.0, 22, 10, garde, 0.5);
-  w.addBox(S, de + 10.9, 0.0, 30, 1.0, 0.05, 10, garde, 0.5);
-  for (const o of [-10.2, 10.2]) w.addBox(S + o, de - 10.9, 0.0, 9.4, 1.0, 0.05, 10, garde, 0.5);
+  for (const o of [-14.9, 14.9]) w.addRail(S + o, de, 0.0, 0.05, 1.0, 22, garde);
+  w.addRail(S, de + 10.9, 0.0, 30, 1.0, 0.05, garde);
+  for (const o of [-10.2, 10.2]) w.addRail(S + o, de - 10.9, 0.0, 9.4, 1.0, 0.05, garde);
   if (deco) deco(de);
   w._jetee = false;
 }
 // sol et murs des pontons (mêmes cotes que la jetée de la côte)
 function solPonton(s, d) { const jd = jctDist(s); return (jd < 5.3 && d < 143.2) || (jd < 15 && d >= 143.2 && d < 165.2); }
-function murPonton(s, d, d0) {
-  const jd = jctDist(s);
-  if (jd > 16) return 0;
-  let m = 0;
-  if (d > d0 + 0.4 && d < 143.3 && jd > 4.95 && jd < 5.35) m = 1.1;
-  if (d >= 143.1 && d < 165.3) {
-    if (jd > 14.7 && jd < 15.1) m = 1.0;
-    if (d < 143.5 && jd > 5.35 && jd < 15.1) m = 1.0;
-    if (d > 164.9 && jd < 15.1) m = 1.0;
-  }
-  return m;
-}
 // passants qui marchent le long d'une bande (d0..d1), clés stables
 function marcheurs(w, time, G, graine, n, d0, d1, yFn, kBase, vit = 1) {
   /* >>> COMPLET plus de monde à pied en qualité haute */ n = Math.round(n * (typeof window !== 'undefined' && window.__qual === 0 ? 1 : 1.35)); /* <<< COMPLET */
@@ -176,8 +164,6 @@ const NB = {
       const u = Math.abs(((s % 32) + 32) % 32 - 16);
       if (u < 0.6 && (Math.abs(d - 16) < 0.6 || Math.abs(d - 24) < 0.6) && jctDist(s) > 12) return 10;
     }
-    if (d > 33.0 && d < 33.45 && jctDist(s) > 6) return 1.0;               // garde-corps du quai
-    if (d > 33.5) return murPonton(s, d, 33.5);
     return 0;
   },
   surface(w, s, d) { return d > 33.56 && !solPonton(s, d) ? 3 : 0; },
@@ -336,7 +322,7 @@ const NB = {
     for (let i = 0; i < 6; i++) {
       const s = S0 + i * 20 + 10;
       if (jctDist(s) < 16) continue;
-      w.addBox(s, 33.25, 0.16, 19.6, 1.0, 0.05, 10, [0.55, 0.56, 0.58], 0.5);
+      w.addRail(s, 33.25, 0.16, 19.6, 1.0, 0.05, [0.55, 0.56, 0.58]);
     }
     for (let i = 0; i < 5; i++) {
       const s = S0 + i * 24 + 9;
@@ -431,7 +417,6 @@ const AL = {
   mur(w, s, d) {
     if (d < -10.0 && jctDist(s) > 7.5) return 14;
     if (this.galerie(s) && d > 8.75 && d < 9.25 && Math.abs(((s % 7) + 7) % 7 - 3.5) < 0.3) return 6;
-    if (d > 9.0) return murPonton(s, d, 9.0);
     return 0;
   },
   surface(w, s, d) {
@@ -623,6 +608,7 @@ const AL = {
 // =====================================================================================================================
 const CA = {
   RK: 11, LK: 12, maxArbres: 520, poussiere: [0.62, 0.36, 0.22], boue: [0.30, 0.18, 0.11],
+  hasPole(s) { return this.gorge(s)<=.02 && jctDist(s)>=14; },
   pont(s) { return Math.floor(s / JCT) * JCT + JCT / 2; },
   gorge(s) { if (s < 300) return 0; const B = this.pont(s); return 1 - smooth(16, 48, Math.abs(s - B) + 5 * snoise1(s / 37)); },
   curv(s, th) {
@@ -661,7 +647,6 @@ const CA = {
   },
   mur(w, s, d) {
     if (d < -(this.W(s) + 1.5) && jctDist(s) > 8.5) return 40;
-    if (this.gorge(s) > 0.3 && Math.abs(d) > 8.55 && Math.abs(d) < 8.95) return 1.1;
     return 0;
   },
   surface(w, s, d) {
@@ -704,9 +689,21 @@ const CA = {
     // poteaux de clôture et vieux panneau publicitaire
     for (let s = Math.ceil(S0 / 9) * 9; s < S0 + 120; s += 9) {
       if (this.gorge(s) > 0.02 || jctDist(s) < 14) continue;
-      w.objet('barriere', s, -10.2);
-      w.addBox(s, -10.2, -0.25, 0.10, 1.25, 0.10, 6, [0.30, 0.22, 0.15], 0.3);
-      w.objet();
+      const joins=this.gorge(s+9)<=.02 && jctDist(s+9)>=14;
+      // Des poteaux jumelés aux extrémités laissent chaque panneau
+      // debout même si celui d'à côté vient de se faire arracher.
+      for (let j=0;j<(joins?2:1);j++) {
+        const a=s+4.5*j, centre=a+(joins?2.25:0);
+        w.objet('ganivelle',centre,-10.2);
+        const timber=[.28,.16,.086];
+        if (joins) {
+          for(const dx of [-2.18,2.18]) w.addBox(centre+dx,-10.2,-.25,.116,1.25,.136,6,timber,.3);
+          for(const h of [.33,.78]) w.addBox(centre,-10.115,h,4.51,.11,.055,6,[.38,.245,.138],.43);
+        } else if (this.gorge(s-9)>.02 || jctDist(s-9)<14) {
+          w.addBox(s,-10.2,-.25,.116,1.25,.136,6,timber,.3);
+        }
+        w.objet();
+      }
     }
     if (((b % 5) + 5) % 5 === 2) {
       const s = S0 + 60, d = -16;
@@ -725,16 +722,12 @@ const CA = {
     const solD = (s, d) => interp(this.prof(1, s), this.RK, d);
     // poteaux électriques en bois et leurs fils
     for (let s = Math.ceil(S0 / 55) * 55; s < S0 + 120; s += 55) {
-      if (this.gorge(s) > 0.02 || this.gorge(s + 55) > 0.02 || jctDist(s) < 14) continue;
+      if (!this.hasPole(s)) continue;
       const y = solD(s, 14);
       w.objet('poteau', s, 14);
       w.addBox(s, 14, y, 0.28, 10.5, 0.28, 6, [0.24, 0.17, 0.11], 0.3);
       w.addBox(s, 14, y + 9.6, 0.2, 0.2, 3.2, 6, [0.24, 0.17, 0.11], 0.3);
       w.objet();
-      for (const o of [-1.3, 0, 1.3]) for (let i = 1; i < 11; i++) {
-        const t = i / 11;
-        w.addBox(s + 55 * t, 14 + o, y + 9.85 - 2.2 * Math.sin(Math.PI * t), 5.0, 0.03, 0.03, 6, [0.02, 0.02, 0.02], 0.5);
-      }
     }
     // cactus, broussailles, rochers sur la plaine
     for (let i = 0; i < 14; i++) {
@@ -763,6 +756,15 @@ const CA = {
       w.addBox(s, d, y - 2, L * 1.25, H * 0.35, D * 1.25, 12, [0.50, 0.25, 0.15], rng());
       w.addBox(s, d, y - 2 + H * 0.35, L, H * 0.5, D, 12, [0.56, 0.28, 0.16], rng());
       w.addBox(s, d, y - 2 + H * 0.85, L * 0.92, H * 0.15, D * 0.9, 12, [0.62, 0.40, 0.26], rng());
+      // Lobes of eroded sandstone. Use the same strata height across all
+      // outcrops, and the original random stream for the rest of the level.
+      for (let j = 0; j < 7; j++) {
+        const h = hashN(b*73+j), x = s + (j-3)*L*0.139;
+        const r = 0.08+0.14*h, z = d-D*(0.45+0.16*hashN(b*49+j));
+        const top = y+H*(0.41+0.45*h);
+        w.addBox(x,z,y-8,L*r,top-y+8,D*(r+0.24),12,[0.39,0.149,0.085],h);
+        w.addBox(x,z,top-0.05,L*r*0.86,H*0.041,D*(r+0.24)*0.84,12,[0.71,0.359,0.19],h);
+      }
     }
     if (rng() < 0.35) {
       const s = S0 + rng() * 120, d = 120 + rng() * 140, y = solD(s, d), H = 25 + rng() * 40, r = 6 + rng() * 8;
@@ -777,7 +779,7 @@ const CA = {
         const s = B + i * 10 + 5;
         w.addBox(s, 0, -1.95, 10.05, 1.9, 17.4, 6, BET, 0.3);
         for (const sg of [-1, 1]) {
-          w.addBox(s, 8.75 * sg, 0, 10.05, 1.05, 0.06, 10, [0.62, 0.60, 0.56], 0.5);
+          w.addRail(s, 8.75 * sg, 0, 10.05, 1.05, 0.06, [0.62, 0.60, 0.56]);
           w.addBox(s, 8.75 * sg, -0.2, 10.05, 0.25, 0.35, 6, [0.60, 0.55, 0.48], 0.4);
         }
       }
@@ -1215,9 +1217,11 @@ const PO = {
   },
   grue(s) { const c = Math.floor(s / 120) * 120 + 60; return [c - 9, c + 9]; },
   mur(w, s, d) {
-    if (d < -12.0 && jctDist(s) > 6) return 3;
+    // Derrière la clôture, la première rangée de conteneurs et la guérite.
+    if (d < -15.43 && jctDist(s) > 6) return 3;
+    if (d < -12.7 && d > -15.3 && s > JCT-12 && Math.abs(s+9-Math.round((s+9)/JCT)*JCT)<1.3) return 2.8;
+    if (Math.abs(d+15)<.3 && Math.abs(s-30-Math.round((s-30)/60)*60)<.3) return 24;
     if (d > 15 && d < 35 && jctDist(Math.floor(s / 120) * 120 + 60) > 40) { for (const c of this.grue(s)) if (Math.abs(s - c) < 0.8 && (Math.abs(d - 16) < 0.8 || Math.abs(d - 34) < 0.8)) return 20; }
-    if (d > 40) return murPonton(s, d, 40);
     return 0;
   },
   surface(w, s, d) { return d > 40.05 && !solPonton(s, d) ? 3 : 0; },
@@ -1226,7 +1230,7 @@ const PO = {
     const rng = mulberry32(b * 2711 + 31), S0 = b * 120;
     const COUL = [[0.42, 0.10, 0.06], [0.08, 0.18, 0.40], [0.10, 0.30, 0.18], [0.35, 0.36, 0.38], [0.60, 0.30, 0.06], [0.70, 0.70, 0.68], [0.45, 0.35, 0.10]];
     // clôture grillagée
-    for (let i = 0; i < 6; i++) { const s = S0 + i * 20 + 10; if (jctDist(s) < 16) continue; w.addBox(s, -12.15, 0.02, 20, 2.4, 0.05, 10, [0.45, 0.47, 0.50], 0.5); }
+    for (let i = 0; i < 6; i++) { const s = S0 + i * 20 + 10; if (jctDist(s) < 16) continue; w.addRail(s, -12.15, 0.02, 20, 2.4, 0.05, [0.45, 0.47, 0.50]); }
     // piles de conteneurs, par travées
     for (let r = 0; r < 6; r++) {
       const d = -18 - r * 14;
@@ -1265,7 +1269,11 @@ const PO = {
       feux(w, S);
       // guérite et barrière de l'entrée du terminal
       w.addBox(S - 9, -14, 0, 2.6, 2.8, 2.6, 0, [0.85, 0.82, 0.76], 0.3, 1, 2);
-      w.addBox(S + 6, -13, 0.9, 0.2, 0.2, 10, 8, [0.85, 0.15, 0.1], 0.4);
+      w.objet('lice',S+6,-13);
+      w.addBox(S+6,-17.76,0,.38,1.20,.48,6,[.12,.13,.145],.42);
+      for(let j=0;j<12;j++) w.addBox(S+6,-18+(j+.5)*10/12,.9,.11,.17,10/12,6,
+        j%2?[.82,.78,.67]:[.75,.032,.014],.42);
+      w.objet();
     }
   },
   genRight(w, b) {
@@ -1284,6 +1292,20 @@ const PO = {
       w.addBox(S0 + 60, 9, 34, 6, 4, 8, 6, [0.25, 0.25, 0.27], 0.4);
       for (let i = 0; i < 8; i++) w.addBox(S0 + 60, 12 + i * 10, 33.8, 0.4, 0.3, 0.4, 5, [1.0, 0.25, 0.1], 0.3);
       w.addBox(S0 + 60, 50, 31, 3, 1.2, 3, 6, [0.2, 0.2, 0.2], 0.4);
+      // Triangulated portal truss above the working clearance. The crane's
+      // existing four feet are the only contacts on the quay.
+      for (const z of [16,34]) {
+        const m = S0+60;
+        for (const dir of [-1,1]) {
+          w.addBox(m+dir*4.5,z,26.0,9.1,0.55,0.58,19,C,0.42,-dir*0.98);
+          w.addBox(m+dir*4.5,z,31.9,9.1,0.32,0.37,19,C,0.31,-dir*0.41);
+          w.addBox(m+dir*9,z,18.0,1.7,0.45,1.7,6,[0.14,0.12,0.12],0.27);
+          w.addBox(m+dir*9,z-0.74,17.9,1.4,0.20,0.12,5,[0.93,0.53,0.12],0.35);
+        }
+        w.addBox(m,z,30.1,18,0.76,1.28,6,C,0.64);
+      }
+      w.addBox(S0+60,21.96,37.2,9.44,2.3,0.14,11,[0.24,0.47,0.55],0.5);
+      w.addBox(S0+60,21.71,39.56,10.4,0.24,0.83,6,C,0.25);
       // >>> ENV-A le portique travaille : chariot, câbles, palonnier et conteneur qui vont et viennent au-dessus du quai et du navire ;
       // feux d'obstacle qui clignotent au bout de la flèche et au sommet ; projecteurs sous la poutre
       { const sd = rng(), v = -(0.10 + rng() * 0.08), A = -26, cc = pick(rng, [[0.42, 0.10, 0.06], [0.08, 0.18, 0.40], [0.60, 0.30, 0.06], [0.70, 0.70, 0.68]]);
@@ -1468,7 +1490,7 @@ const SE = {
   parkedNear(w, out) { return garees(w, out, (s) => jctDist(s) > 14 && jctDist(s) < 60, 0.4); },
 };
 
-// >>> COMPLET cinq mondes de plus (Terrace Rise, Ember Coast, Tulip Polder, Glass District, Aurora Reach). Mêmes outils, même route plate.
+// >>> COMPLET Autres environnements (Terrace Rise, Ember Coast, Glass District, Aurora Reach). Mêmes outils, même route plate.
 // virage franc : une courbe en bosse de demi-longueur L (plateau p), d'angle total ang, centrée en c, de signe sg
 function virage(u, p, L, ang) { const a = Math.abs(u); if (a > L) return 0; const r = L - p; return (ang / (2 * p + r)) * (1 - smooth(p, L, a)); }
 // lampe de rue simple (fût, tête), pour les mondes de jour
@@ -1625,108 +1647,6 @@ const EM = {
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
-// TULIP POLDER : printemps, matin lavé par la pluie ; longues lignes droites coupées de virages à angle droit, canal à droite,
-// champs de tulipes en bandes, moulins, peupliers
-// ---------------------------------------------------------------------------------------------------------------------
-// >>> ENV-A moulin à vent dont les ailes tournent (style 23 : rotor animé dans le vertex shader), éolienne à trois pales
-function moulinEnvA(w, s, d, y, rng, k = 1) {
-  const hub = y + 15 * k, sg = d < 0 ? 1 : -1, dv = d + sg * 3.75 * k;
-  w.objet('grange', s, d);
-  w.addBox(s, d, y, 7.4 * k, 4 * k, 7.4 * k, 21, [0.40, 0.24, 0.17], rng(), 0);
-  w.addBox(s, d, y + 4 * k, 6.6 * k, 9.8 * k, 6.6 * k, 27, pick(rng, [lin('#3c3530'), lin('#2f3a2e'), lin('#3a2f2a')]), rng());
-  w.addBox(s, d, y + 13.6 * k, 5.0 * k, 2.6 * k, 5.0 * k, 14, [0.16, 0.14, 0.13], rng());
-  w.addBox(s, d, y + 4.1 * k, 8.8 * k, 0.18, 8.8 * k, 6, BOIS, 0.3);
-  w.addBox(s, d + sg * 3.3 * k, y + 1.2 * k, 1.4, 2.4, 0.2, 6, [0.10, 0.16, 0.10], 0.3);
-  w.objet();
-  const v = 0.42 + rng() * 0.25, ph = rng() * 3.14, L = 10.5 * k;
-  for (let i = 0; i < 2; i++) {
-    w.addBox(s, dv, hub - 0.18, 2 * L, 0.36, 0.26, 23, [0.30, 0.22, 0.15], 0.2, v, ph + i * Math.PI / 2);
-    w.addBox(s, dv + sg * 0.16, hub - 0.95, 2 * L * 0.94, 1.9, 0.05, 23, [0.55, 0.50, 0.42], i ? 0.93 : 0.83, v, ph + i * Math.PI / 2);
-  }
-  w.addBox(s, dv - sg * 0.1, hub - 0.5, 1.0, 1.0, 1.0, 6, [0.12, 0.11, 0.10], 0.3);
-}
-function eolienneEnvA(w, s, d, y, H, rng) {
-  const sg = d < 0 ? 1 : -1, ph = rng() * 6.28, v = 0.9 + rng() * 0.4, R = H * 0.48;
-  w.addBox(s, d, y, 3.0, H, 3.0, 6, [0.86, 0.86, 0.84], 0.3);
-  w.addBox(s, d + sg * 0.8, y + H - 1.3, 3.0, 3.0, 9.0, 6, [0.88, 0.88, 0.86], 0.3);
-  w.addBox(s, d + sg * 5.2, y + H - 1.2, 2.4, 2.4, 2.4, 6, [0.82, 0.82, 0.80], 0.3);
-  for (let i = 0; i < 3; i++) w.addBox(s, d + sg * 5.6, y + H - 0.9, R, 1.8, 0.7, 23, [0.92, 0.92, 0.90], 0.1, v, 10 + ph + i * 2.0944);
-  w.addBox(s, d + sg * 0.8, y + H + 1.7, 0.5, 0.5, 0.5, 25, [1.0, 0.08, 0.04], 0.3, 0.5, 0.25);
-}
-// <<< ENV-A
-const PL = {
-  RK: 13, LK: 9, maxArbres: 700, penche: 0.15, poussiere: [0.30, 0.26, 0.18], boue: [0.16, 0.13, 0.09],
-  curv(s, th) {
-    if (s < 380) return 0;
-    const k = Math.floor((s - 480) / 960 + 0.5), u = s - (k * 960 + 480), sg = (k & 1) ? 1 : -1;      // un virage à 90° à mi-chemin entre deux carrefours
-    return sg * virage(u, 45, 65, Math.PI / 2);
-  },
-  curbH() { return 0; },
-  _R: new Float64Array(26), _L: new Float64Array(18),
-  prof(side, s) {
-    const c = smooth(10, 16, jctDist(s));
-    if (side > 0) return remplir(this._R, [7.6, 0, 8.9, 0, 9.0, -0.08, 10.6, -0.12, 11.8, -0.3, 12.6, -0.4 - 2.0 * c, 13.4, -2.6 * c - 0.4 * (1 - c), 21.4, -2.6 * c - 0.4 * (1 - c), 22.2, -0.4 - 2.0 * c, 23.0, -0.4, 40, -0.55, 400, -0.6, 4000, -0.6]);
-    return remplir(this._L, [-7.6, 0, -8.9, 0, -9.0, -0.08, -10.6, -0.12, -11.6, -0.3, -12.4, -0.42, -60, -0.5, -400, -0.6, -4000, -0.6]);
-  },
-  sol(w, s, d) { if (Math.abs(d) <= 7.6) return 0; return interp(this.prof(d > 0 ? 1 : -1, s), d > 0 ? 13 : 9, d); },
-  mur() { return 0; },
-  surface(w, s, d) { if (Math.abs(d) < 9.0) return 0; return this.sol(w, s, d) < MONDE.oceanY ? 3 : 1; },
-  arbreOk(row, s) { return row === 0 ? hashN(Math.floor(s / 220) * 1.7) < 0.75 : true; },
-  genLeft(w, b) {
-    const rng = mulberry32(b * 2203 + 17), S0 = b * 120;
-    // >>> ENV-A moulins à vent plus nombreux et plus proches, ailes qui tournent ; un moulin près de chaque carrefour
-    if (((b % 3) + 3) % 3 !== 0) {
-      const s = S0 + 30 + rng() * 60, d = -34 - rng() * 110;
-      if (jctDist(s) > 40) moulinEnvA(w, s, d, this.sol(w, s, d), rng, 0.9 + rng() * 0.3);
-    }
-    { const SJ = Math.round((S0 + 60) / JCT) * JCT; if (SJ >= S0 && SJ < S0 + 120 && SJ >= JCT) moulinEnvA(w, SJ + 46, -36, this.sol(w, SJ + 46, -36), rng, 1.1); }
-    // <<< ENV-A
-    // fermes en brique à pignon, serres, vélos de passage
-    if (rng() < 0.45) {
-      const s = S0 + 20 + rng() * 80, d = -18 - rng() * 30, y = this.sol(w, s, d);
-      if (jctDist(s) > 40) {
-        w.objet('grange', s, d);
-        w.addBox(s, d, y, 12, 4.5, 9, 21, [0.45, 0.16, 0.10], rng(), 1);
-        w.addBox(s, d, y + 4.5, 13, 4.5, 10, 14, [0.12, 0.12, 0.12], rng());
-        w.objet();
-      }
-    }
-    if (rng() < 0.3) { const s = S0 + rng() * 100, d = -70 - rng() * 60, y = this.sol(w, s, d); w.addBox(s, d, y, 30, 4, 12, 11, [0.7, 0.72, 0.7], 0.3); }
-    // piquets de clôture et boîtes aux lettres
-    for (let i = 0; i < 4; i++) { const s = S0 + i * 30 + 7; if (jctDist(s) < 14) continue; w.objet('boiteLettres', s, -9.6); w.addBox(s, -9.6, 0, 0.08, 1.05, 0.08, 6, METAL, 0.3); w.addBox(s, -9.6, 1.05, 0.45, 0.32, 0.25, 6, pick(rng, [lin('#c0392b'), lin('#2e6da4'), lin('#f0c419')]), rng()); w.objet(); }
-    for (let i = 0; i < 6; i++) { const s = S0 + i * 20 + 10; if (jctDist(s) < 14) continue; w.objet('barriere', s, -12.0); w.addBox(s, -12.0, this.sol(w, s, -12), 19.6, 0.9, 0.06, 10, [0.85, 0.85, 0.82], 0.5); w.objet(); }
-    const S = Math.round((S0 + 60) / JCT) * JCT;
-    if (S >= S0 && S < S0 + 120 && S >= JCT) feux(w, S);
-  },
-  genRight(w, b) {
-    const rng = mulberry32(b * 3307 + 23), S0 = b * 120;
-    // bord du canal : bollards, barques amarrées, pont à bascule aux carrefours
-    for (let s = Math.ceil(S0 / 24) * 24; s < S0 + 120; s += 24) { if (jctDist(s) < 16) continue; w.objet('bitte', s, 12.1); w.addBox(s, 12.1, -0.3, 0.22, 0.6, 0.22, 6, [0.08, 0.10, 0.08], 0.3); w.objet(); }
-    if (rng() < 0.5) { const s = S0 + rng() * 120; if (jctDist(s) > 20) { w.objet('kayak', s, 14.6); w.addBox(s, 14.6, MONDE.oceanY - 0.15, 5.0, 0.55, 1.6, 6, pick(rng, [lin('#1f4e79'), lin('#7a2a1f'), lin('#2f5d3a')]), rng()); w.objet(); } }
-    const S = Math.round((S0 + 60) / JCT) * JCT;
-    if (S >= S0 && S < S0 + 120 && S >= JCT) {
-      w._jetee = true;
-      for (const o of [-5.0, 5.0]) { w.addBox(S + o, 17.8, 0, 0.12, 1.1, 9.6, 10, [0.92, 0.92, 0.88], 0.5); w.addBox(S + o, 13.0, 0, 0.5, 3.2, 0.5, 6, [0.92, 0.92, 0.88], 0.3); w.addBox(S + o, 22.6, 0, 0.5, 3.2, 0.5, 6, [0.92, 0.92, 0.88], 0.3); }
-      w.addBox(S, 13.0, 3.2, 10.5, 0.35, 0.5, 6, [0.92, 0.92, 0.88], 0.3); w.addBox(S, 22.6, 3.2, 10.5, 0.35, 0.5, 6, [0.92, 0.92, 0.88], 0.3);
-      w._jetee = false;
-    }
-    // au-delà du canal : vaches (boîtes) et fermes
-    for (let i = 0; i < 3; i++) { const s = S0 + rng() * 120, d = 30 + rng() * 60, y = this.sol(w, s, d); if (jctDist(s) < 20) continue; w.objet('botte', s, d); w.addBox(s, d, y + 0.7, 2.0, 0.9, 0.7, 6, rng() < 0.5 ? [0.85, 0.84, 0.80] : [0.10, 0.09, 0.08], rng()); w.addBox(s + 1.0, d, y + 1.0, 0.6, 0.55, 0.45, 6, [0.85, 0.84, 0.80], 0.3); for (const a of [-0.7, 0.7]) w.addBox(s + a, d, y, 0.2, 0.7, 0.5, 6, [0.2, 0.18, 0.16], 0.3); w.objet(); }
-    if (rng() < 0.25) { const s = S0 + rng() * 120, d = 60 + rng() * 80, y = this.sol(w, s, d); w.addBox(s, d, y, 10, 4, 8, 21, [0.42, 0.16, 0.10], rng(), 1); w.addBox(s, d, y + 4, 11, 4, 9, 14, [0.14, 0.13, 0.12], rng()); }
-    // >>> ENV-A roseaux au bord du canal, moulin de l'autre côté de l'eau, éoliennes au loin (pales qui tournent, feu rouge au sommet)
-    for (let i = 0; i < 12; i++) {
-      const s = S0 + rng() * 120, d = rng() < 0.5 ? 12.7 + rng() * 0.6 : 21.9 + rng() * 0.6;
-      if (jctDist(s) < 16) continue;
-      w.addBox(s, d, this.sol(w, s, d) - 0.1, 0.8 + rng() * 1.6, 0.9 + rng() * 0.8, 0.35 + rng() * 0.3, 7, [0.16, 0.18, 0.06], rng());
-    }
-    if (((b % 4) + 4) % 4 === 2) { const s = S0 + 40 + rng() * 40, d = 34 + rng() * 40; if (jctDist(s) > 40) moulinEnvA(w, s, d, this.sol(w, s, d), rng, 0.85 + rng() * 0.2); }
-    if (rng() < 0.55) { const s = S0 + rng() * 120, d = 170 + rng() * 260; eolienneEnvA(w, s, d, this.sol(w, s, d), 62 + rng() * 22, rng); }
-    // <<< ENV-A
-  },
-  genPeople(w, time) { marcheurs(w, time, 2400, 53, 34, -10.0, -10.8, () => -0.12, 0, 1.4); marcheurs(w, time, 2400, 59, 20, 10.0, 10.8, () => -0.12, 3000000, 1.0); },
-  parkedNear(w, out) { return garees(w, out, (s) => jctDist(s) > 14 && Math.abs(((s - 480) % 960 + 960) % 960 - 480) > 0 && Math.abs((((s - 480) % 960) + 960) % 960 - 0) > 80 && Math.abs((((s - 480) % 960) + 960) % 960 - 960) > 80, 0.35); },
-};
-
 // ---------------------------------------------------------------------------------------------------------------------
 // GLASS DISTRICT : centre d'affaires de jour, ciel couvert juste après la pluie ; tours de verre des deux côtés, rues tous les 120 m,
 // carrefours à feux tous les 480 m, virages à 45° entre deux carrefours
@@ -1885,14 +1805,12 @@ const AR = {
 };
 // <<< COMPLET
 // >>> ENV-A lumière des mondes enrichis : Iron Docks, soleil couchant bas devant à gauche, derrière les portiques et la ville ;
-// Tulip Polder passe en fin d'après-midi, soleil bas devant (contre-jour comme la côte)
 if (MONDE.id === 'port') Object.assign(MONDE, { sun: [-50, 2.2], bloom: 1.35 });
-if (MONDE.id === 'polder') Object.assign(MONDE, { sun: [34, 12], expo: 1.0, bloom: 1.2 });
 // <<< ENV-A
 
 // >>> COMPLET habillage commun du bord de route (mondes hors ville) : portique de direction avant chaque carrefour, limitations de vitesse,
 // bornes kilométriques, touffes et buissons là où pousse quelque chose. Tout est cassable, et reste dans le budget de boîtes.
-const VEG = { alpes: [0.05, 0.09, 0.03], brume: [0.04, 0.07, 0.025], lagon: [0.10, 0.16, 0.05], automne: [0.30, 0.16, 0.04], terrasses: [0.07, 0.12, 0.03], polder: [0.06, 0.13, 0.03], braise: null, canyon: [0.20, 0.18, 0.09] };
+const VEG = { alpes: [0.05, 0.09, 0.03], brume: [0.04, 0.07, 0.025], lagon: [0.10, 0.16, 0.05], automne: [0.30, 0.16, 0.04], terrasses: [0.07, 0.12, 0.03], braise: null, canyon: [0.20, 0.18, 0.09] };
 export function habiller(w, b) {
   const M = MX, id = MONDE.id;
   if (!M || id === 'neon' || id === 'centre') return;
@@ -1901,13 +1819,15 @@ export function habiller(w, b) {
   // portique de direction, 150 m avant le carrefour (côté droit, face au joueur)
   const SJ = Math.ceil(S0 / JCT) * JCT, sp = SJ - 150;
   if (sp >= S0 && sp < S0 + 120 && SJ >= JCT && ok(sp, 9.8)) {
-    const y0 = y(sp, 9.8), VERT = id === 'polder' || id === 'aurore' ? [0.02, 0.10, 0.28] : [0.02, 0.16, 0.07];
+    const y0 = y(sp, 9.8), VERT = id === 'aurore' ? [0.02, 0.10, 0.28] : [0.02, 0.16, 0.07];
     w.objet('panneauPub', sp, 9.8);
     w.addBox(sp, 9.8, y0, 0.18, 6.2, 0.18, 6, [0.45, 0.46, 0.47], 0.3);
     w.addBox(sp, 7.9, y0 + 4.6, 0.08, 1.9, 3.6, 6, VERT, 0.3);
-    w.addBox(sp - 0.05, 7.9, y0 + 4.6, 0.02, 1.9, 3.75, 6, [0.82, 0.82, 0.80], 0.3);
-    for (let k = 0; k < 3; k++) w.addBox(sp - 0.07, 7.9 - 0.4 + (k & 1) * 0.5, y0 + 5.0 + k * 0.45, 0.02, 0.16, 1.6 + (k === 1 ? 0.6 : 0), 6, [0.86, 0.86, 0.84], 0.3);
-    w.addBox(sp - 0.07, 6.6, y0 + 5.45, 0.02, 0.5, 0.5, 6, [0.86, 0.86, 0.84], 0.3);
+    // Le pochoir change uniquement le dessin. Conserver les cinq plaques
+    // et leur matière pour retrouver les mêmes débris si on heurte le mât.
+    w.addBox(sp - 0.05, 7.9, y0 + 4.6, 0.02, 1.9, 3.75, 6, [0.82, 0.82, 0.80], 0.3, -29);
+    for (let k = 0; k < 3; k++) w.addBox(sp - 0.07, 7.9 - 0.4 + (k & 1) * 0.5, y0 + 5.0 + k * 0.45, 0.02, 0.16, 1.6 + (k === 1 ? 0.6 : 0), 6, [0.86, 0.86, 0.84], 0.3, -30);
+    w.addBox(sp - 0.07, 6.6, y0 + 5.45, 0.02, 0.5, 0.5, 6, [0.86, 0.86, 0.84], 0.3, -30);
     w.objet();
   }
   // limitation de vitesse (tous les 600 m), bornes kilométriques (tous les 250 m, alternées)
@@ -1944,61 +1864,6 @@ export function habiller(w, b) {
   }
 }
 // <<< COMPLET
-
-// >>> DEMAIN-VISUEL habillage des carrefours du polder (TULIP RING, HEAD-ON DIKE) : ce que montrent la caméra de crash et le bilan.
-// Aux quatre coins : étal de fleurs sous un auvent rayé et ses seaux de tulipes, plates-bandes de tulipes en rangs serrés derrière la
-// clôture, banc et corbeille, réverbère hollandais ; côté canal, abribus vitré et bacs fleuris. Tout reste hors de la chaussée
-// (|d| > 9.4) et hors de la rue transversale (|s - S| > 8.5) ; les objets cassables utilisent les types existants (casse.js).
-const TULIPES = [lin('#d1121a'), lin('#f2c40c'), lin('#e8508c'), lin('#f06a12'), lin('#f4efe6'), lin('#8a2a9c'), lin('#c9183e')];
-function jonctionPolder(w, sStart, sEnd) {
-  const y = (s, d) => PL.sol(w, s, d);
-  for (let j = Math.max(1, Math.ceil((sStart - 40) / JCT)); j * JCT <= sEnd + 40; j++) {
-    const S = j * JCT, rng = mulberry32(j * 9173 + 5);
-    for (const sg of [-1, 1]) {
-      // étal de fleurs, gauche
-      { const s = S + sg * 13.5, d = -13.6, y0 = y(s, d);
-        w.objet('stand', s, d);
-        w.addBox(s, d, y0, 2.8, 0.95, 1.1, 6, BOIS, 0.4);
-        w.addBox(s, d - 0.45, y0 + 0.95, 2.8, 1.3, 0.12, 6, [0.20, 0.30, 0.18], 0.4);
-        for (const a of [-1.35, 1.35]) for (const b of [-0.6, 0.6]) w.addBox(s + a, d + b, y0, 0.07, 2.35, 0.07, 6, [0.86, 0.86, 0.82], 0.3);
-        w.addBox(s, d, y0 + 2.3, 3.2, 0.10, 1.8, 8, [0.70, 0.05, 0.04], 0.4);
-        for (let i = 0; i < 7; i++) {
-          const c = TULIPES[(i + j) % TULIPES.length], si = s - 1.25 + i * 0.42;
-          w.addBox(si, d + 0.85, y0, 0.34, 0.30, 0.34, 6, [0.10, 0.11, 0.12], 0.3);
-          w.addBox(si, d + 0.85, y0 + 0.30, 0.30, 0.16, 0.30, 6, c, 0.3);
-          w.addBox(si + 0.1, d + 0.05, y0 + 0.95, 0.26, 0.14, 0.5, 6, TULIPES[(i + j + 3) % TULIPES.length], 0.3);
-        }
-        w.objet(); }
-      // plates-bandes de tulipes derrière la clôture : rangs de couleurs franches, coupés d'allées de terre
-      for (let r = 0; r < 7; r++) {
-        const d = -16.2 - r * 1.25, s0 = S + sg * 10.5, L = 18 + (r & 1) * 2;
-        w.addBox(s0 + sg * L / 2, d, y(s0 + sg * L / 2, d) - 0.05, L, 0.32, 0.78, 6, TULIPES[(r * 3 + j + (sg > 0 ? 2 : 0)) % TULIPES.length], 0.3);
-      }
-      // banc, corbeille, réverbère
-      { const s = S + sg * 23, d = -10.2, y0 = y(s, d);
-        w.objet('banc', s, d); w.addBox(s, d, y0 + 0.42, 1.8, 0.07, 0.45, 6, BOIS, 0.4); w.addBox(s, d - 0.2, y0 + 0.5, 1.8, 0.45, 0.06, 6, BOIS, 0.4);
-        for (const a of [-0.75, 0.75]) w.addBox(s + a, d, y0, 0.08, 0.42, 0.42, 6, METAL, 0.3);
-        w.objet('corbeille', s + sg * 1.6, d); w.addBox(s + sg * 1.6, d, y0, 0.42, 0.85, 0.42, 6, [0.10, 0.22, 0.12], 0.3); w.objet(); }
-      { const s = S + sg * 9.6, d = -9.7, y0 = y(s, d);
-        w.objet('lampe', s, d); w.addBox(s, d, y0, 0.13, 4.2, 0.13, 6, [0.06, 0.07, 0.07], 0.3); w.addBox(s, d, y0 + 4.2, 0.42, 0.5, 0.42, 5, [1.0, 0.86, 0.6], 0.3);
-        w.addBox(s, d, y0 + 4.7, 0.56, 0.12, 0.56, 6, [0.06, 0.07, 0.07], 0.3); w.objet(); }
-      // côté canal : abribus vitré (d'un côté), bacs fleuris
-      if (sg < 0) { const s = S - 18, d = 10.9, y0 = y(s, d);
-        w.objet('abribus', s, d);
-        w.addBox(s, d + 0.7, y0, 3.6, 2.3, 0.06, 11, [0.6, 0.7, 0.7], 0.3);
-        for (const a of [-1.8, 1.8]) w.addBox(s + a, d, y0, 0.06, 2.3, 1.4, 11, [0.6, 0.7, 0.7], 0.3);
-        w.addBox(s, d, y0 + 2.3, 4.0, 0.12, 1.7, 6, [0.86, 0.86, 0.82], 0.3);
-        w.addBox(s + 1.75, d - 0.6, y0, 0.08, 2.6, 0.08, 6, METAL, 0.3); w.addBox(s + 1.75, d - 0.6, y0 + 2.6, 0.08, 0.55, 0.55, 6, [0.85, 0.66, 0.05], 0.3);
-        w.addBox(s, d + 0.35, y0 + 0.45, 3.0, 0.06, 0.4, 6, BOIS, 0.4);
-        w.objet(); }
-      for (let i = 0; i < 2; i++) { const s = S + sg * (10.5 + i * 3.2), d = 10.2, y0 = y(s, d);
-        w.objet('bac', s, d); w.addBox(s, d, y0, 1.1, 0.5, 0.7, 6, BOIS, 0.4); w.addBox(s, d, y0 + 0.5, 1.0, 0.22, 0.6, 6, TULIPES[(i + j + (sg > 0 ? 1 : 4)) % TULIPES.length], 0.3); w.objet(); }
-      rng();
-    }
-  }
-}
-PL.genPlus = jonctionPolder;
-// <<< DEMAIN-VISUEL
 
 // >>> DEMAIN-CARREFOURS mobilier urbain aux angles des carrefours (Lovis : « un tout petit peu plus de détails sur les scènes, notamment
 // les environnements »). Ce que voient la caméra de crash et le bilan, vus d'en haut : les quatre coins de chaque carrefour (de 8,8 à 40 m
@@ -2410,59 +2275,9 @@ CA.genPlus = mobilierCarrefours({
   },
 });
 
-// ---- TULIP POLDER : en plus de l'habillage DEMAIN-VISUEL (étal, plates-bandes, banc, réverbère, abribus) : vélos, potelets, armoires,
-// boîte aux lettres, drapeau, caisses de tulipes ; côté canal, vélos et bancs face à l'eau --------------------------------------------
-const P_VELO = [lin('#1a1a1a'), lin('#2b2b2b'), lin('#7a1f1f'), lin('#1f3f6e'), lin('#e9e4d6'), lin('#2e5d3a'), lin('#6b6b6b')];
-const MENU_POLDER = [
-  { L: 6.0, W: 1.6, f(K, P, ss, sd, r) {      // râtelier de vélos
-    { const [s, d] = P(3.0, 0.15); K.potelet(s, d, [0.30, 0.31, 0.32], [0.30, 0.31, 0.32], 0.75); }
-    const n = 4 + Math.floor(r() * 4); for (let i = 0; i < n; i++) { const [s, d] = P(0.4 + i * 0.75, 0.85); if (r() < 0.9) K.velo(s, d, pick(r, P_VELO), true); } } },
-  { L: 6.0, W: 0.6, f(K, P, ss, sd, r) { for (let i = 0; i < 5; i++) { const [s, d] = P(0.3 + i * 1.4, 0.2); K.potelet(s, d, [0.30, 0.07, 0.05], [0.85, 0.85, 0.80], 0.9); } } },
-  { L: 2.6, W: 1.2, f(K, P, ss, sd, r) {      // armoire verte et panneau de direction blanc et rouge
-    { const [s, d] = P(0.6, 0.6); K.armoire(s, d, [0.10, 0.24, 0.14], true, 1.35); }
-    { const [s, d] = P(2.0, 0.3); K.panneau(s, d, 2.4, [[1.6, 0.05, 0.45, 1.3, [0.92, 0.92, 0.90]], [1.6, 0.06, 0.12, 1.32, [0.75, 0.08, 0.06]], [2.05, 0.05, 0.3, 1.0, [0.92, 0.92, 0.90]]]); } } },
-  { L: 2.4, W: 1.0, f(K, P, ss, sd, r) { { const [s, d] = P(0.5, 0.4); K.boite(s, d, [0.92, 0.45, 0.04]); } { const [s, d] = P(1.6, 0.4); K.corbeille(s, d, [0.12, 0.24, 0.14]); } } },
-  { L: 2.0, W: 1.0, f(K, P, ss, sd, r) { const [s, d] = P(0.6, 0.5); K.mat(s, d, [[0.70, 0.06, 0.06], [0.92, 0.92, 0.90], [0.05, 0.15, 0.45]]); } },
-  { L: 3.6, W: 1.2, f(K, P, ss, sd, r, W) {      // caisses de bulbes et seaux de tulipes
-    for (let i = 0; i < 3; i++) { const [s, d] = P(0.5 + i * 1.1, 0.5); K.caisse(s, d, 0.9, 0.45, 0.6, [0.55, 0.42, 0.26]); if (K.ok(s, d)) K.B(s, d, K.y(s, d) + 0.45, 0.8, 0.12, 0.5, 6, TULIPES[(i + Math.floor(r() * 7)) % TULIPES.length], 0.3); } } },
-  { L: 3.0, W: 1.0, f(K, P, ss, sd, r) { for (let i = 0; i < 2; i++) { const [s, d] = P(0.7 + i * 1.6, 0.5); K.bac(s, d, 1.2, 0.8, BOIS, TULIPES[Math.floor(r() * TULIPES.length)]); } } },
-];
-const MENU_CANAL = [
-  { L: 5.0, W: 1.6, f(K, P, ss, sd, r) { const n = 3 + Math.floor(r() * 4); for (let i = 0; i < n; i++) { const [s, d] = P(0.4 + i * 0.8, 0.9); K.velo(s, d, pick(r, P_VELO), true); } } },
-  { L: 2.2, W: 1.4, f(K, P, ss, sd, r) { const [s, d] = P(1.0, 1.0); K.banc(s, d, true, BOIS, -1); } },
-  { L: 5.0, W: 0.6, f(K, P, ss, sd, r) { for (let i = 0; i < 4; i++) { const [s, d] = P(0.3 + i * 1.5, 0.2); K.potelet(s, d, [0.30, 0.07, 0.05], [0.85, 0.85, 0.80], 0.9); } } },
-  { L: 2.0, W: 1.0, f(K, P, ss, sd, r) { { const [s, d] = P(0.5, 0.4); K.armoire(s, d, [0.10, 0.24, 0.14], false); } { const [s, d] = P(1.6, 0.6); K.corbeille(s, d, [0.12, 0.24, 0.14]); } } },
-  { L: 1.4, W: 1.0, f(K, P, ss, sd, r) { const [s, d] = P(0.5, 0.3); K.panneau(s, d, 2.3, [[1.7, 0.05, 0.6, 0.6, [0.06, 0.20, 0.60]], [1.88, 0.06, 0.22, 0.3, [0.92, 0.92, 0.90]]]); } },
-];
-const MENU_POLDER_FOND = [
-  { L: 3.0, W: 2.4, f(K, P, ss, sd, r) { const [s, d] = P(1.5, 1.4); K.abri('kiosque', s, d, 2.6, 2.1, 2.0, [0.86, 0.84, 0.78], [0.12, 0.30, 0.18]); } },
-  { L: 3.6, W: 2.2, f(K, P, ss, sd, r) { const [s, d] = P(1.8, 1.2); K.tracteur(s, d, pick(r, [[0.62, 0.06, 0.04], [0.10, 0.30, 0.12], [0.10, 0.20, 0.45]]), -ss); } },
-  { L: 3.8, W: 1.6, f(K, P, ss, sd, r) { for (let i = 0; i < 4; i++) { const [s, d] = P(0.5 + i * 0.95, 0.7 + (i & 1) * 0.5); K.caisse(s, d, 0.85, 0.42, 0.6, [0.55, 0.42, 0.26], false, 1 + Math.floor(r() * 3)); } } },
-  { L: 4.2, W: 1.6, f(K, P, ss, sd, r) { for (let i = 0; i < 3; i++) { const [s, d] = P(0.7 + i * 1.45, 0.8); K.botte(s, d); } } },
-];
-const MENU_PRE = [
-  { L: 6.6, W: 1.0, f(K, P, ss, sd, r) { for (let i = 0; i < 2; i++) { const [s, d] = P(1.6 + i * 3.3, 0.2); K.cloture(s, d, 3.2, [0.86, 0.86, 0.82]); } } },
-  { L: 5.0, W: 3.0, f(K, P, ss, sd, r) { for (let i = 0; i < 4; i++) { const [s, d] = P(0.7 + (i % 2) * 2.6 + r() * 0.6, 0.8 + Math.floor(i / 2) * 1.6); K.botte(s, d, r() < 0.3 ? [0.10, 0.10, 0.10] : [0.90, 0.90, 0.86]); } } },
-  { L: 3.8, W: 2.4, f(K, P, ss, sd, r) { const [s, d] = P(1.9, 1.2); K.tracteur(s, d, pick(r, [[0.62, 0.06, 0.04], [0.10, 0.30, 0.12]]), ss); } },
-  { L: 2.0, W: 1.4, f(K, P, ss, sd, r) { const [s, d] = P(0.6, 0.6); K.mat(s, d, [[0.70, 0.06, 0.06], [0.92, 0.92, 0.90], [0.05, 0.15, 0.45]]); } },
-];
-const mobPolder = mobilierCarrefours({
-  graine: 41,
-  coins(K, S, rng) {
-    // à gauche : pas dans l'étal (S ± 13,5), ni sous le banc (S ± 23), ni dans la clôture (-12) ; à droite : pas dans l'abribus (S - 18)
-    // à droite : pas sur les bites d'amarrage (S ± 24, 12,1) ; à gauche : pas sur la boîte aux lettres de S + 37
-    K.ok = (s, d) => { const u = Math.abs(s - S); if (d < 0) return !(u > 11.8 && u < 15.4 && d < -12.4) && !(u > 21.8 && u < 25.2) && !(u > 19.8 && d < -11.7 && d > -12.4) && !(Math.abs(s - S - 37) < 0.9 && d > -10.3); return !(s < S - 15.6 && s > S - 20.4 && d < 12) && !(Math.abs(u - 24) < 0.7 && d > 11.4); };
-    for (const [ss, sd] of COINS) {
-      if (sd < 0) { remplirCoin(K, S, ss, sd, rng, MENU_POLDER, 15.6, 21.6, () => [9.4, 12.2]); remplirCoin(K, S, ss, sd, rng, MENU_POLDER, 26.0, 40, () => [9.4, 11.6]); remplirCoin(K, S, ss, sd, rng, MENU_POLDER_FOND, 16.0, 40, () => [12.7, 15.7]); }
-      else { remplirCoin(K, S, ss, sd, rng, MENU_CANAL, 15.0, 40, () => [9.3, 12.4]); remplirCoin(K, S, ss, sd, rng, MENU_PRE, 9.5, 40, () => [23.4, 30]); }
-    }
-  },
-});
-PL.genPlus = (w, a, b) => { const jet = w._jetee; w._jetee = true; jonctionPolder(w, a, b); w._jetee = jet; mobPolder(w, a, b); };      // les bacs à S ± 10,5 passaient sous la règle du passage dégagé
-// petit raccourci : ouvrir (ou fermer, sans type) un groupe cassable depuis une vignette
 function w_objet(K, type, s, d) { K.w.objet(type, s, d); }
 // <<< DEMAIN-CARREFOURS
 
-const TOUS = { neon: NB, alpes: AL, canyon: CA, brume: BR, neige: NG, lagon: LG, port: PO, automne: AU, sel: SE, terrasses: TR, braise: EM, polder: PL, centre: GD, aurore: AR };      // COMPLET
+const TOUS = { neon: NB, alpes: AL, canyon: CA, brume: BR, neige: NG, lagon: LG, port: PO, automne: AU, sel: SE, terrasses: TR, braise: EM, centre: GD, aurore: AR };      // COMPLET
 export const MX = TOUS[MONDE.id] || null;
 // <<< MONDES

@@ -1,12 +1,16 @@
 // Sol (route, promenade, plage, côté ville), mer et ciel.
 import { HEAD, COMMON } from './sh_common.js';
 // >>> MONDES
-import { adapteRoad, adapteOcean, adapteOceanVS, sideShader } from './sh_mondes.js';
+import { adapteRoad, adapteOceanVS, sideShader } from './sh_mondes.js';
 // <<< MONDES
 // >>> ROUTES chaussée et marquages propres à chaque monde (src/routes.js)
-import { approach, roadLight } from './sh_driveplus.js';
+import { approach, roadLight, roadNormal, roadSpill, reflectedShops, streetLights } from './sh_driveplus.js';
+import { MONDE } from './monde.js';
+import { SKY, OCEAN } from './sh_atmosphere.js';
 import { glslRoutes } from './routes.js';
 // <<< ROUTES
+
+const wetRoad=MONDE.id==='port'||MONDE.id==='neon';
 
 export const STRIP_VS = HEAD + `
 layout(location=0) in vec3 aPos;
@@ -21,45 +25,12 @@ void main(){
 }
 `;
 
-const OCEAN = adapteOcean(`
-vec3 oceanShade(vec3 P, vec3 I, float shallow, float foam){
-  vec2 wp = P.xz + uOriginXZ;
-  float t = uTime;
-  vec2 g1 = ntex(wp * 1.0 + vec2(t * 0.6, t * 0.25)).rg - 0.5;
-  vec2 g2 = ntex(wp * 2.75 + vec2(-t * 0.5, t * 0.7)).gb - 0.5;
-  vec2 g3 = ntex(wp * 0.25 + vec2(t * 0.11, -t * 0.07)).br - 0.5;
-  vec2 g = g1 * 0.9 + g2 * 0.6 + g3 * 1.4;
-  // >>> RÉALISME houle plus marquée, quatrième octave fine près de la caméra, et pente moyenne conservée au loin
-  // (le reflet vise un ciel plus haut, donc plus bleu, au lieu d'un miroir gris de l'horizon). Avant : pente 0.5.
-  float pd = length(P - uCam);
-  vec2 g4 = ntex(wp * 7.3 + vec2(t * 1.1, -t * 0.4)).ar - 0.5;
-  g += g4 * 0.5 * (1.0 - smoothstep(20.0, 120.0, pd));
-  vec3 N = normalize(vec3(g.x * 0.85, 1.0, g.y * 0.85));
-  float ndv = max(dot(N, -I), 0.02);
-  float F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-  F = min(F, 0.72);
-  vec3 R = reflect(I, N);
-  R.y = abs(R.y) + 0.02 + 0.10 * smoothstep(30.0, 600.0, pd);
-  // <<< RÉALISME
-  R = normalize(R);
-  vec3 refl = skyBase(R);
-  vec3 body = mix(vec3(0.20, 0.33, 0.30), vec3(0.035, 0.105, 0.125), sat(shallow));
-  vec3 col = mix(body, refl, F);
-  float caz = max(dot(normalize(R.xz), normalize(uSunDir.xz)), 0.0);
-  float sparkle = ntex(wp * 6.0 + vec2(t * 1.3, -t * 0.9)).a;
-  float path = pow(caz, 260.0) * 7.0 + pow(caz, 36.0) * 1.3;
-  path += pow(caz, 24.0) * smoothstep(0.80, 0.97, sparkle) * 9.0;
-  col += SUN_E * path * (0.25 + 0.75 * F);
-  col = mix(col, vec3(1.25, 1.2, 1.12), foam);
-  return col;
-}
-`);      // MONDES
-
 export const ROAD_FS = adapteRoad(HEAD + COMMON + /* >>> ROUTES */ glslRoutes() /* <<< ROUTES */ + `
 in vec3 vPos;
 in vec3 vSDT;
 uniform vec4 uHero;
 uniform vec2 uTail;
+uniform vec4 uRoadSpill[3];
 out vec4 o;
 float lineAA(float x, float hw, float fw){ return 1.0 - smoothstep(hw - fw, hw + fw, abs(x)); }
 float rectAA(vec2 p, vec2 h, vec2 fw){ vec2 a = 1.0 - smoothstep(h - fw, h + fw, abs(p)); return a.x * a.y; }
@@ -73,28 +44,32 @@ void main(){
   float tEl = sunTanEl();
   float fwd = max(fwidth(d), 1e-4), fws = max(fwidth(s), 1e-4);
 
-  float stretch = 1.0 + uSpeed * 0.10;
-  float patches = fbm(vec2(d * 0.22, s * 0.05));
-  // >>> CORRECTIFS grain sans carrés : deux bruits tournés (le bruit de valeur seul dessine une grille), contraste rendu
-  vec2 gq = vec2(d, s / stretch);
-  const mat2 GR1 = mat2(0.80, 0.60, -0.60, 0.80), GR2 = mat2(0.91, -0.41, 0.41, 0.91);
-  float grain = 0.5 + 1.35 * (0.5 * (vnoise(GR1 * gq * 11.0) + vnoise(GR2 * gq * 15.3 + 3.1)) - 0.5);
-  float grain2 = 0.5 + 1.35 * (0.5 * (vnoise(GR2 * gq * 37.0 + 5.0) + vnoise(GR1 * gq * 29.0 + 9.7)) - 0.5);
-  grain2 = mix(grain2, 0.5, sat(max(fwd, fws) * 30.0));      // au loin et sous la lumière rasante, plus de paillettes en grille
-  // <<< CORRECTIFS
+  // Motifs fixes en mètre dans le repère de la voie. Les mipmaps font
+  // disparaître le relief sous-pixel, y compris lors d'un changement de vitesse.
+  float stretch = 1.0;
+  vec2 metre=vec2(d,s);
+  vec4 stone=texture(uGrain,metre/4.0)-.5;
+  vec4 binder=texture(uGrain,mat2(.6,.8,-.8,.6)*metre/17.0)-.5;
+  float stoneK=(1.0-smoothstep(15.,49.,dist));
+
+  // Le relief change d'échelle entre les plaques de bitume et le liant.
+  vec4 bed=texture(uRelief,mat2(.94,.34,-.34,.94)*(metre*vec2(.047,.018)));
+  float patches=.76*bed.r+.24*bed.g;
+  float grain=clamp(.50+1.22*binder.r+.47*stone.r+.16*binder.a,0.,1.);
+  float grain2=clamp(.50+1.23*stone.r+.57*stone.a,0.,1.);
   vec3 alb = vec3(0.100, 0.096, 0.091) * (0.78 + 0.44 * patches) * (0.86 + 0.28 * grain);      // RÉALISME asphalte vieilli plus clair (avant : 0.052, 0.049, 0.046)
   float lane = abs(d);
   float lc = mod(lane - 0.2, 3.65);
   float track = exp(-pow((abs(lc - 1.82) - 0.82) / 0.32, 2.0));
   alb *= 1.0 + 0.25 * track;
-  float gloss = sat(0.40 + 0.30 * track - 0.3 * (grain2 - 0.5));      // RÉALISME asphalte un peu plus mat (avant 0.50 + 0.35)
+  float gloss=sat(${wetRoad?'.61+.19*track+.24*patches':'.40+.30*track'}-.22*(grain2-.5));
   float seam = 1.0 - smoothstep(0.010, 0.028 + fwd, abs(vnoise(vec2(d * 0.33 + 3.0, s * 0.11)) - 0.5));
   alb *= 1.0 - 0.45 * seam;
   alb *= 1.0 - 0.20 * exp(-pow((lc - 1.82) / 0.35, 2.0)) * smoothstep(0.3, 0.7, vnoise(vec2(d * 0.2, s * 0.03)));
   // >>> ROUTES matière de base de ce monde : ton, âge (oxydation grise par plaques douces), gravillons, ou dalles de béton à joints en biais.
   // Tous les bruits sont tournés (rnz, rfbm) : aucune grille, aucun carré.
   vec2 rsd = vec2(d, s);
-  float rLow = rfbm(rsd * vec2(0.08, 0.02) + 3.7);
+  float rLow=.75*bed.r+.25*bed.g;
   float rFar = sat(max(fwd, fws) * 6.0);
   float rFlat = 0.0, rPous = 0.0;
   alb *= R_TON;
@@ -164,13 +139,16 @@ void main(){
     alb *= 1.0 - R_ORN * (0.32 * rOil + 0.10 * track);
     gloss = mix(gloss, 0.92, 0.45 * R_ORN * rOil);
   }
-  if (R_FLAQ > 0.0) {
-    float pz = rfbm(rsd * vec2(0.28, 0.09) + 31.0) + 0.10 * track + 0.06 * rOil;
-    float flq = smoothstep(0.66, 0.69 + max(fwd, fws) * 0.05, pz) * R_FLAQ * step(lane, 7.05);
-    alb *= 1.0 - 0.40 * flq;
-    gloss = mix(gloss, 1.0, flq);
-    rFlat = flq;
-  }
+${wetRoad?`
+  // Les creux se remplissent les premiers. Les pierres continuent à
+  // dépasser sur le pourtour. Allonger les zones d'eau dans les ornières.
+  float trough=.70*patches+.30*bed.g+.075*track+.08*rOil;
+  float level=trough-.11*binder.r-.049*stone.r+.035*binder.a;
+  float margin=min(.15,.03+.07*max(fwd,fws));
+  rFlat=smoothstep(.589-margin,.589+margin,level)*R_FLAQ*step(lane,7.05);
+  alb*=1.-.19*rFlat;
+  gloss=mix(gloss,1.,rFlat);
+`:''}
   if (R_PQ + R_VOILE > 0.0) { float eN = fbm2(R_G2 * rsd * vec2(0.45, 0.07) + 41.0);
     float eW = 7.3 - R_PL * (0.5 + 1.0 * eN);
     float cote = mix(1.0, step(0.0, d), R_PCOTE);
@@ -377,13 +355,49 @@ void main(){
   vec3 plC = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.55, 0.08), plA);
   // <<< COMPLET
 
+  // Le liant sombre et les éclats de pierre ont des rugosités différentes.
+  float paintMask=max(max(wht,yel),max(zb,max(edge,arr)))*wear;
+
+  float pebbles=(stone.r*1.60+.62*binder.r+.19*stone.a)*stoneK;
+  float grip=sat(1.0-pebbles*.35-.38*rFlat-.34*track-.31*paintMask);
+  float joint=smoothstep(.16,.32,binder.a+.21*stone.r)*stoneK;
+  alb*=max(.32,1.+pebbles*.83-joint*.30);
+  alb*=1.-.46*paintMask*stoneK*step(.25,stone.a+.42*binder.r);
+  gloss=sat(gloss+.15*binder.a+joint*.18-.09*grip);
+  // L'alpha de la route représente simultanément la réponse au flou et
+  // la continuité du film d'eau. Les carrosseries gardent leur propre alpha.
+${wetRoad?`
+  float water=sat(.10+.71*rFlat+.23*track+.53*smoothstep(.21,.70,level)+.43*binder.a+.23*stone.a+.29*joint-.13*paintMask);
+  float filmWet=smoothstep(.23,.84,water)*${MONDE.id==='port'?'.72':'1.'};
+  alb*=1.-.33*filmWet*(1.-.8*paintMask);
+  gloss=mix(gloss*.83,.99,filmWet);
+  grip*=1.-.75*filmWet;
+`:`
+  float water=sat(.15+.21*track+.44*patches+.44*binder.a-.16*paintMask);
+  ` }
+  ${MONDE.id==='canyon'?`
+  // L'enrobé se fend au bord des ornières, la poussière s'y dépose.
+  vec4 crust=texture(uRelief,metre*.14+bed.rg*.054);
+  float frail=smoothstep(.28,.76,bed.g+.22*rPous);
+  float lip=smoothstep(.044,.11,crust.b)*(1.-smoothstep(.11,.22,crust.b));
+  float split=1.-smoothstep(.018,.082,crust.b);
+  float openCrack=frail*stoneK*(1.-.83*paintMask)*(1.-smoothstep(.026,.18,max(fws,fwd)));
+  alb*=1.+(.14*lip-.57*split+.17*(crust.a-.5))*openCrack;
+  alb=mix(alb,vec3(.41,.193,.073)*(.87+.26*grain),smoothstep(4.45,7.64,lane)*smoothstep(.42,.75,bed.g)*.63);
+  `:''}
   // ombres
   float shP = palmShadow(vec2(s, d), 0.0, sunL, tEl);
+  float streetOcclusion=streetShade(vPos);
+  shP=max(shP,.85*streetOcclusion);
   float shC = carShadows(vec2(s, d), 0.0, sunL, tEl);
   float vis = (1.0 - shP) * (1.0 - shC);
-  float ao = 1.0 - 0.88 * carContact(vec2(s, d));
+  float ao = (1.0 - 0.88 * carContact(vec2(s, d)))*(1.-.19*streetOcclusion);
 
-  vec3 N = normalize(vec3((grain - 0.5) * 0.09 /* >>> ROUTES une flaque est lisse */ * (1.0 - rFlat) /* <<< ROUTES */, 1.0, (grain2 - 0.5) * 0.09 /* >>> ROUTES */ * (1.0 - rFlat) /* <<< ROUTES */));
+
+  
+  vec2 slope=(stone.gb*.108+binder.gb*.086)*stoneK*(.17+1.39*grip);
+  ${roadNormal}
+  vec3 N=normalize(vec3(slope.x,1.,slope.y));
   float ndl = max(dot(N, uSunDir), 0.0);
   vec3 col = alb * (SUN_E * ndl * vis + ambient(N) * ao * (1.0 - 0.15 * shC));      // RÉALISME l'ombre d'une voiture ne coupe que le soleil (avant 0.38 du ciel en moins)
 
@@ -394,14 +408,19 @@ void main(){
   R.y = abs(R.y);
   float c = cos(vSDT.z), sn = sin(vSDT.z);
   float Rl = R.x * c - R.z * sn;
-  float bl = smoothstep(0.10, -0.30, Rl) * smoothstep(0.50, 0.08, R.y);
+  vec3 Rr=vec3(Rl,R.y,R.z*c+R.x*sn);
+  ${MONDE.id==='neon'?reflectedShops:`
+  float bl = (1.-smoothstep(-.30,.10,Rl))*(1.-smoothstep(.08,.50,R.y));
   vec3 env = mix(skyBase(R), vec3(0.20, 0.17, 0.155), bl);
   float nearSun = pow(max(dot(R, uSunDir), 0.0), 5.0);
   env *= 1.0 - max(shP, shC) * (0.40 + 0.58 * nearSun);
   col = mix(col, env, Fr * ao);
+  `}
+  ${streetLights}
   vec3 Hh = normalize(V + uSunDir);
   float nh = max(dot(N, Hh), 0.0);
-  float speck = step(0.90, ntex(vec2(d, s / stretch) * 41.0).b);
+  // Les grains déjà filtrés du liant portent les reflets rasants.
+  float speck=stoneK*smoothstep(.13,.29,stone.a+.46*binder.r);
   col += SUN_E * (pow(nh, 90.0) * 1.3 + pow(nh, 22.0) * 0.26) * gloss * vis * (0.25 + 0.75 * pow(1.0 - ndv, 2.0)) * (1.0 + 0.7 * speck);
 
   // >>> COMPLET les plots s'allument dans les phares (surtout la nuit), et brillent un peu au soleil rasant
@@ -417,7 +436,7 @@ void main(){
       float x = dot(dp,vec2(dir.y,-dir.x));
       float lit = x < 0.0 ? uTail.x : uTail.y;
       float wet = min(1.0, max(rFlat, gloss*gloss));
-      float rib = 0.85 + 0.3 * grain;
+      float rib = clamp(.73 + .49*grain + .97*binder.r + .71*stone.a, .18,1.48);
       float lat = abs(x) - 0.53 + (grain2-0.5)*0.13;
       float pool = exp(-lat*lat*5.6-z*z*0.65);
       float tail = exp(-abs(lat)*6.0-z*(1.9-1.46*wet));
@@ -427,9 +446,10 @@ void main(){
     }
   }
   ${roadLight}
-  col += strikeLight(vPos, N, V) * (0.35 + 0.65*gloss);
+  ${roadSpill}
+  col += strikeLight(vPos, N, V, min(1.0, max(rFlat, gloss*gloss))) * (0.35 + 0.65*gloss);
 
-  o = enc(applyHaze(col, I, dist), 1.0);
+  o = enc(applyHaze(col, I, dist), uQ>0.5?0.62+0.32*water:1.0);
 }
 `);      // MONDES : adapteRoad
 
@@ -464,7 +484,10 @@ void main(){
       float jy = smoothstep(0.0, 0.006 + fws / 2.8, min(f.y, 1.0 - f.y));
       float joint = (1.0 - min(jx, jy)) * (1.0 - sat(max(fwd, fws) / 0.9));
       alb = vec3(0.50, 0.405, 0.355) * (0.93 + 0.12 * tone) * (0.88 + 0.24 * fbm2(vec2(d * 0.6, s * 0.25)));
-      alb *= 1.0 - 0.22 * joint;
+      vec4 pebble=texture(uRelief,vec2(s*.182,d*.197));
+      alb*=(.82+.35*pebble.g)*(1.-.32*joint);
+      float pore=1.-smoothstep(.006,.073,pebble.b);
+      alb*=1.-.25*pore*smoothstep(.51,.74,pebble.r);
       float far = sat(max(fwd, fws) * 1.6);
       float bord = max(1.0 - smoothstep(8.56 - fwd, 8.56 + fwd, d), smoothstep(18.16 - fwd, 18.16 + fwd, d));
       alb = mix(alb, vec3(0.37, 0.235, 0.185) * (0.9 + 0.2 * tone), bord * 0.85);
@@ -525,45 +548,90 @@ void main(){
     float vis = 1.0 - palmShadow(vec2(s, d), y, sunL, tEl);
     float visH = 1.0 - heroShadow(vec2(s, d), vPos.y, sunL, tEl);    // CASSE : ombre de la voiture du joueur sur la promenade
     float ndl = max(dot(Ng, uSunDir), 0.0);
-    col = alb * (SUN_E * ndl * vis * visH + ambient(Ng) * (0.55 + 0.45 * visH));
+    float local=streetShade(vPos);
+    vis*=1.-local*.94;
+    col = alb * (SUN_E * ndl * vis * visH + ambient(Ng) * (0.55 + 0.45 * visH)*(1.-local*.22));
     vec3 Hh = normalize(V + uSunDir);
-    col += SUN_E * pow(max(dot(Ng, Hh), 0.0), 60.0) * 0.10 * vis * step(7.97, d);
+    vec4 polish=texture(uGrain,vec2(s,d)*.397)-.5;
+    vec3 tileN=normalize(Ng+vec3(polish.g,0.,polish.b)*.26);
+    float glint=pow(max(dot(tileN,Hh),0.),81.)*(.096+.087*polish.a);
+    col+=SUN_E*glint*vis*visH*step(7.97,d);
+    col*=1.+polish.r*.26;
   } else {
     // plage puis eau
     float shore = 73.0 + 2.6 * sin(s * 0.021) + 1.6 * sin(s * 0.057 + 1.3);
     float wl = shore + 1.6 * sin(uTime * 0.6 + s * 0.035) + 0.6 * sin(uTime * 1.1 + s * 0.11);
     vec2 su = vec2(d, s);
-    float b1 = fbm(su * 0.9), b3 = vnoise(su * 17.0);
-    vec3 sand = vec3(0.50, 0.425, 0.355) * (0.86 + 0.20 * b1) * (0.93 + 0.12 * b3);
-    float e = 0.14;
-    float hx = fbm2((su + vec2(e, 0.0)) * 1.4) - fbm2((su - vec2(e, 0.0)) * 1.4);
-    float hz = fbm2((su + vec2(0.0, e)) * 1.4) - fbm2((su - vec2(0.0, e)) * 1.4);
-    float amp = 1.7 / (1.0 + dist * 0.03);
-    vec3 N = normalize(vec3(-hx * amp, 1.0, -hz * amp));
-    vec3 sl = vec3(sunL.x * cosEl, uSunDir.y, sunL.y * cosEl);
-    float ndl = max(dot(N, sl), 0.0);
-    float wet = smoothstep(shore - 7.5, shore - 1.0, d);
-    sand = mix(sand, sand * 0.45, wet);
+    // Petits cordons apportés par la marée et grains isolés dans la lumière.
+    vec4 sandBar=texture(uRelief,su*vec2(.067,.017));
+    vec4 grit=texture(uGrain,su*.304)-.5;
+    float detail=1.-smoothstep(.014,.098,max(fwd,fws));
+    float ripple=sin((d*.91+s*.2)*29.+sandBar.g*6.)*detail;
+    float wet=smoothstep(shore-7.35,shore-.6,d+1.83*(sandBar.r-.5));
+    vec2 slope=(sandBar.rg-.5)*.102+grit.gb*.127+vec2(.021,.005)*ripple;
+    vec3 N=normalize(vec3(-slope.x,1.,-slope.y));
+    vec3 sl=vec3(sunL.x*cosEl,uSunDir.y,sunL.y*cosEl);
+    float ndl=max(dot(N,sl),0.);
+    vec3 sand=mix(vec3(.68,.511,.352),vec3(.23,.149,.113),wet);
+    sand*=.706+.43*sandBar.g+.37*grit.r+.054*ripple;
+    sand*=1.-.17*wet*smoothstep(.56,.77,sandBar.r);
+    // Deux chemins irréguliers entre les passages du parapet et la mer.
+    // Chaque empreinte a son propre talon, son creux et sa lèvre au soleil.
+    if(uSunDisk>.5 && dist<38. && detail>.01){
+      float reach=1.-smoothstep(14.,38.,dist);
+      float along=mod(s,60.)-30.;
+      vec2 across=vec2(d+.143*s,s*.985-d*.107);
+      float track=mod(across.x+3.65,7.3)-3.65;
+      float sector=floor((across.x+3.65)/7.3);
+      float angle=sector*.726+across.y*.36;
+      float cut=smoothstep(19.9,26.,d)*(1.-smoothstep(63.,72.,d));
+      vec2 path=vec2(across.y,track-.51*sin(angle));
+      if(abs(along)<3.){
+        path=vec2(d,along-.82-.51*sin(.26*d));
+      }
+      float stride=floor(path.x/.637);
+      float side=mod(stride,2.)*2.-1.;
+      float kick=hash11(stride+137.*sector);
+      vec2 foot=vec2(mod(path.x,.637)-.31,path.y-.097*side+.091*(kick-.5));
+      foot.y+=.23*foot.x*side;
+      float heel=length((foot+vec2(.083,0.))*vec2(17.,22.3));
+      float toe=length((foot-vec2(.053,.01*side))*vec2(10.2,15.7));
+      float r=min(heel,toe)+grit.r*.77;
+      float mark=1.-smoothstep(.49,1.32,r);
+      float bright=(1.-smoothstep(.06,.5,abs(r-1.24)))*smoothstep(-.04,.046,foot.y);
+      sand*=1.+reach*cut*(.94-.56*kick)*(.19*bright-.42*mark);
+      vec4 dunes=texture(uRelief,vec2(s*.224,d*.118)+.046*sandBar.rg);
+      float roll=.26*(dunes.g-.51)+.19*(dunes.a-.47);
+      sand*=1.+reach*(roll+grit.g*.23);
+    }
     float visH = 1.0 - heroShadow(vec2(s, d), vPos.y, sunL, tEl);    // CASSE : ombre de la voiture du joueur sur le sable
-    col = sand * (SUN_E * ndl * 1.1 * visH + ambient(vec3(0.0, 1.0, 0.0)) * (0.6 + 0.4 * visH));
-    // sable mouillé : miroir du ciel
-    float ndv = max(V.y, 0.0);
-    vec3 R = reflect(I, vec3(0.0, 1.0, 0.0));
-    R.y = abs(R.y);
-    col = mix(col, skyBase(R), wet * (0.06 + 0.6 * pow(1.0 - ndv, 4.0)));
-    // eau
-    float wd = d - wl;
-    if (wd > -0.6) {
-      float n = vnoise(vec2(s * 0.35, d * 0.9 - uTime * 0.25));
-      float foam = (1.0 - smoothstep(0.0, 1.3, abs(wd - 0.35))) * (0.45 + 0.55 * n);
-      float br = sin(wd * 0.42 - uTime * 0.85 + n * 2.4);
-      foam = max(foam, smoothstep(0.93, 0.99, br) * (1.0 - smoothstep(3.0, 34.0, wd)) * 0.8 * step(2.0, wd));
-      foam *= 1.0 - sat(fwd * 0.5) * 0.5;
-      vec3 w = oceanShade(vPos, I, sat(wd * 0.045), sat(foam));
-      w = mix(col, w, sat(0.35 + wd * 0.12));
-      col = mix(col, w, smoothstep(-0.6, 0.35, wd));
+    float local=streetShade(vPos);
+    col = sand * (SUN_E * ndl * 1.1 * visH*(1.-.95*local) + ambient(vec3(0.0, 1.0, 0.0)) * (0.6 + 0.4 * visH)*(1.-.23*local));
+    // Le film d'eau éclate le reflet du soleil en petites touches sur la plage.
+    vec3 R=reflect(I,normalize(vec3(-slope.x*.59,1.,-slope.y*.59)));
+    R.y=abs(R.y);
+    vec3 dusk=skyBase(R);
+    float sparkling=pow(max(dot(R,uSunDir),0.),683.);
+    float fresnel=wet*(.042+.38*pow(1.-max(V.y,0.),4.));
+    col=mix(col,dusk/(1.+.33*dusk)+SUN_E*sparkling*.91*visH*(1.-local),fresnel);
+    float wd=d-wl+.91*(sandBar.r-.5);
+    if(wd>-.74){
+      vec2 washUV=vec2(s*.018,wd*.086+uTime*.037);
+      vec4 surge=texture(uRelief,washUV+.24);
+      vec4 bubbles=texture(uRelief,su*.244+vec2(.058,-.013)*uTime+.009*surge.rg);
+      float crest=wd+.68*surge.g+.42*(bubbles.g-.5);
+      float lace=1.-smoothstep(.052,.26,bubbles.b);
+      float front=1.-smoothstep(.17,.76,abs(crest-.43));
+      float recede=(1.-smoothstep(.14,2.84,abs(crest-.28)))*(.24+.76*lace);
+      float incoming=sin(.776*wd+uTime*1.07+1.97*surge.r);
+      float breaking=smoothstep(.881,.981,incoming+.39*(surge.g-.5))
+                     *(1.-smoothstep(3.,24.,wd))*smoothstep(1.1,3.25,wd);
+      float foam=max(front,recede)*(.36+.93*bubbles.g)+breaking*(.24+.55*lace+.26*surge.g);
+      vec3 w=oceanShade(vPos,I,sat(wd*.042),sat(foam));
+      col=mix(col,w,smoothstep(-.28,.24,crest)*max(sat(foam*1.45),sat(.49+wd*.13)));
     }
   }
+  col+=strikeLight(vPos,Ng,V)*.29;
   o = enc(applyHaze(col, I, dist), 1.0);
 }
 `);      // MONDES : sideShader
@@ -612,6 +680,8 @@ void main(){
   float visH = 1.0 - heroShadow(vec2(s, d), vPos.y, sunL, tEl);      // CASSE : ombre de la voiture du joueur sur le trottoir
   float ndl = max(dot(Ng, uSunDir), 0.0);
   vec3 col = alb * (SUN_E * ndl * vis * visH + ambient(Ng) * (0.55 + 0.45 * visH));
+  col*=1.-.41*streetShade(vPos);
+  col+=strikeLight(vPos,Ng,V)*.29;
   o = enc(applyHaze(col, I, dist), 1.0);
 }
 `);      // MONDES : sideShader
@@ -648,7 +718,7 @@ void main(){
 }
 `;
 
-export const SKY_FS = HEAD + COMMON + `
+export const SKY_FS = HEAD + COMMON + SKY + `
 in vec2 vNdc;
 uniform vec3 uCamR;
 uniform vec3 uCamU;

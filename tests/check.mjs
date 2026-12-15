@@ -4,6 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import { boot, key } from './sandbox.mjs';
+import './renderer.mjs';
+import './bodywork.mjs';
+import './habitat.mjs';
+import './districts.mjs';
 const root = fileURLToPath(new URL('../',import.meta.url));
 const glsl = process.argv.includes('--glsl');
 function run(query,fps,seconds,device='desktop',compile=false) {
@@ -18,7 +22,28 @@ function run(query,fps,seconds,device='desktop',compile=false) {
 const mobile = spawnSync(process.execPath, ['tests/mobile.mjs'], {cwd:root,encoding:'utf8',timeout:30000});
 assert.equal(mobile.status,0,mobile.stderr);
 console.log(mobile.stdout.trim());
-const worlds=['cote','port','canyon','cote','polder','neon','canyon','polder'];
+for (const device of ['desktop', 'touch']) {
+  const clock = spawnSync(process.execPath, ['tests/drive-clock.mjs', device], {cwd:root,encoding:'utf8',timeout:30000});
+  assert.equal(clock.status, 0, clock.stderr);
+  console.log(clock.stdout.trim());
+}
+for (const profile of ['touch','desktop','fixed']) {
+  const result = spawnSync(process.execPath,['tests/cadence.mjs',profile],{cwd:root,encoding:'utf8',timeout:30000});
+  assert.equal(result.status,0,result.stderr);
+  console.log(result.stdout.trim());
+}
+const progression = spawnSync(process.execPath, ['tests/progression.mjs'], {cwd:root,encoding:'utf8',timeout:90000});
+assert.equal(progression.status,0,progression.stderr);
+console.log(progression.stdout.trim());
+const props = spawnSync(process.execPath, ['tests/props.mjs'], {cwd:root,encoding:'utf8',timeout:60000});
+assert.equal(props.status,0,props.stderr);
+console.log(props.stdout.trim());
+for(const file of ['terrasse','panels']){
+  const result=spawnSync(process.execPath,['tests/'+file+'.mjs'],{cwd:root,encoding:'utf8',timeout:60000});
+  assert.equal(result.status,0,result.stderr);
+  console.log(result.stdout.trim());
+}
+const worlds=['cote','port','canyon','cote','port','neon','canyon','neon'];
 const junction=n=>'mode=carrefour&niveau='+n+'&monde='+worlds[n-1]+'&nbot=1.95&tout=1';
 const first=run(junction(1),60,40,'desktop',true);
 for(const [rate,device] of [[120,'desktop'],[30,'touch']]){
@@ -26,14 +51,17 @@ for(const [rate,device] of [[120,'desktop'],[30,'touch']]){
   for(const field of ['maxCars','score','firstSpeed','height','bonus'])assert.equal(replay[field],first[field],field+' @ '+rate);
 }
 for(let i=2;i<=8;i++)run(junction(i),30,40,'touch',true);
-const demo=run('demo=1',30,37,'touch');
+// Comparer les mêmes deux passages. Le plus long vol peut être le second.
+const demoDuration=37;
+const demo=run('demo=1',30,demoDuration,'touch');
 assert(demo.crashes>=2 && demo.remises>=2);
 assert(demo.flight>10 && demo.bonus>0 && demo.firstSpeed>160);
-assert(demo.faces<37*30*2.25);
-const desktop=run('demo=1&hud=0',60,16);
-assert.equal(desktop.firstSpeed,demo.firstSpeed);
-assert(desktop.faces<16*60*4.25);
-assert.equal(desktop.flight,demo.flight);
+assert(demo.faces<demoDuration*30*2.25);
+const desktop=run('demo=1&hud=0',60,demoDuration);
+assert(desktop.faces<demoDuration*60*4.25);
+for(const field of ['firstSpeed','flight','bonus','crashes','remises','maxCars']) {
+  assert.equal(desktop[field],demo[field],field);
+}
 const game=await boot('demo=1');
 const {crash,world,score}=game;
 for(let i=0;i<60;i++)__frame(1000/60);

@@ -1,0 +1,42 @@
+// Les déformations de carrosserie sont propres à chaque véhicule et purement visuelles.
+import assert from 'node:assert/strict';
+import { recordImpact, bodyUniforms, rearLights, roofContact } from '../src/bodywork.js';
+
+const intact = () => ({ front:0, rear:0, lamps:0, glass:0, roof:0 });
+const read = (b,t) => {
+  const o = {crush:[0,0,0,0], crush2:[0,0,0,0], flags:[0,0,0,0], flags2:[0,0,0,0]};
+  bodyUniforms({set(name,...a){o[name]=a.length===1 ? [...a[0]] : a;}}, b, o, t);
+  for (const v of Object.values(o)) assert.ok(v.every(Number.isFinite));
+  return o;
+};
+const paint = [0.8,0.5,0.1];
+const car = {id:4, dm:Object.freeze({...intact(), glass:2})};
+const other = {id:9, dm:intact()};
+recordImpact(car,1,-0.85,0.71,2.26, 0,1,0, 250000,38,paint);
+const start=read(car,1), end=read(car,1.1);
+assert.ok(start.crush[0]>0 && start.crush[0]<end.crush[0]);
+assert.ok(start.uRail[0]<end.uRail[0] && end.uRail[0]>end.uRail[1]);
+assert.ok(end.crush[2]<0 && !end.crush[1]);
+assert.equal(end.flags2[3],1);
+assert.ok(end.uPanes[0]>0 && end.uPanes[2]>0 && !end.uPanes[1] && !end.uPanes[3]);
+assert.ok(end.uPigment.slice(0,3).every((v,i)=>Math.abs(v-paint[i])<1e-6));
+assert.deepEqual(read(other,1.1).uPanes,[0,0,0,0]);
+recordImpact(car,2,0.94,0.83,-2.24, 0,-1,0, 235000,33,null);
+const rear=read(car,2.2);
+assert.ok(rear.crush[1]>0 && rear.crush[3]>0 && rear.uRail[3]<0);
+assert.equal(rearLights(car.dm),2);
+assert.equal(rear.crush[0],end.crush[0]);
+assert.deepEqual(rear.uPigment,end.uPigment);
+recordImpact(car,3,0.88,0.75,2.1, 0,1,0, 240000,35,paint);
+const right=read(car,3.2);
+assert.equal(right.uFracture[0],end.uFracture[0]);
+assert.ok(right.uPanes[0]>=end.uPanes[0] && right.uPanes[3]>0);
+assert.equal(right.flags2[3],3);
+assert.deepEqual(car.dm,{...intact(),glass:2});
+car.dm=intact();
+assert.deepEqual(read(car,3.5),read(other,3.5));
+car.dm.roof=0.20;
+recordImpact(car,4,0.62,1.08,2.18, 0,-1,0, 112000,18,null,0);
+assert.equal(read(car,4.2).crush2[0],0);
+roofContact(car.dm);
+assert.equal(read(car,4.3).crush2[0],0.20);

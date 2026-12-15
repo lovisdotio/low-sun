@@ -1,3 +1,4 @@
+import { useArchiveClock } from './archive-clock.js';
 const {frames,takes,fps}=await import(new URLSearchParams(location.search).get('cut')==='best'?'./edit_best.js':'./edit.js');
 
 const out=document.getElementById('c');
@@ -38,6 +39,7 @@ async function mount(take){
         if(!w.__ready || !w.__seekTake)throw Error('No film clock for take '+take.id);
         const assets=await w.game.ready;
         if(!assets.people||!(assets.triangles>100000))throw Error('Incomplete assets for take '+take.id);
+        useArchiveClock(w.game.crash);
       })(),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Loading timeout on take '+take.id)),90000)})
     ]);

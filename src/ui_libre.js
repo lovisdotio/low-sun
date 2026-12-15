@@ -20,8 +20,6 @@ const J = 'var(--nj, #ffff00)';
 const BIAIS = (c) => `clip-path: polygon(${c}px 0, 100% 0, calc(100% - ${c}px) 100%, 0 100%);`;      // parallélogramme
 const COINS = (c) => `clip-path: polygon(0 0, calc(100% - ${c}px) 0, 100% ${c}px, 100% 100%, ${c}px 100%, 0 calc(100% - ${c}px));`;      // deux coins coupés
 const FOND = `background: radial-gradient(ellipse at 50% 120%, rgba(60,60,0,.55), rgba(4,4,6,.95) 60%), repeating-linear-gradient(-60deg, rgba(255,255,0,.025) 0 2px, transparent 2px 22px);`;
-const NOIR = 'linear-gradient(180deg, #17171a, #0a0a0b)';
-const JAUNE = 'linear-gradient(180deg, #ffff5c, #ffff00 55%, #e6e600)';
 const CONTOUR = '-webkit-text-stroke: 2px #000; paint-order: stroke fill;';
 
 const CSS = `
@@ -34,12 +32,6 @@ const CSS = `
   box-shadow: inset 0 0 0 .028em rgba(255,255,255,.65), .07em .08em 0 #0a0a0b, .1em .115em 0 rgba(255,255,255,.5), 0 .22em .5em rgba(0,0,0,.45); }
 .nb3t::after { content: ''; position: absolute; z-index: -2; left: -.55em; right: 42%; bottom: -.2em; height: max(1px, .03em); transform: skewX(-14deg);
   background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.8) 35%, rgba(255,255,255,.8)); }
-
-/* ----- boutons du coin : parallélogrammes noirs, jaune quand le mode est actif ----- */
-#crashbtn, #radiobtn, #mondebtn { border-radius: 0; opacity: 1; color: #fff; background: linear-gradient(180deg, rgba(26,26,29,.88), rgba(10,10,11,.88)); transform: skewX(-12deg);
-  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.3), 3px 3px 0 rgba(0,0,0,.45); }
-#crashbtn svg, #radiobtn svg, #mondebtn svg { transform: skewX(12deg); }
-#crashbtn.on { opacity: 1; color: #000; background: ${JAUNE}; box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 3px 3px 0 #000; }
 
 /* ----- compteur de points ----- */
 #score { text-shadow: none; }
@@ -136,6 +128,37 @@ html:has(#top.on, #selecteur.on, #profil.on) #sub { visibility: hidden; }
 #selecteur p { margin-top: clamp(8px, 1.4vw, 18px); font-weight: 700; font-style: italic; font-size: 10px; letter-spacing: .24em; opacity: .55; }
 @media (max-height: 460px) { #selecteur .det { display: none; } #selecteur h2 { margin-bottom: 14px; } }
 
+/* Sur téléphone, garder les quatre cartes et l'angle de la sélection
+   dans la partie visible de l'écran, même après rotation. */
+@media (max-aspect-ratio: 4/3) {
+  #selecteur .grille { width: min(90vw, 104vh); width: min(90vw, 104dvh); gap: clamp(12px, 2vw, 22px); }
+  #selecteur .carte.sel { transform: skewX(-6deg) translateY(-4px) scale(1.035); }
+  #selecteur .det .s { text-align: center; max-width: 88vw; line-height: 1.45; }
+}
+@media (max-width: 680px), (max-height: 460px) {
+  #selecteur { padding: max(12px, env(safe-area-inset-top)) 0 max(12px, env(safe-area-inset-bottom)); }
+  #selecteur .carte div { padding: 18px 6px 7px 7px; }
+  #selecteur .carte span { display: none; }
+  #selecteur .carte b { padding: 4px 8px 2px; font-size: clamp(9px, 2.55vw, 12px); }
+  #selecteur .carte.ici::before { left: 8px; top: 6px; font-size: 8px; letter-spacing: .12em; }
+  #selecteur h2 img.nb3 { width: min(70vw, 260px, 81dvh); }
+  #selecteur .det .n img.nb3 { max-width: 82vw; object-fit: contain; }
+}
+@media (min-aspect-ratio: 4/3) and (max-height: 460px) {
+  #selecteur .grille { width: min(92vw, calc(100vw - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)) - 30px)); }
+  #selecteur .carte.sel { transform: skewX(-6deg) translateY(-3px) scale(1.04); }
+  #selecteur .carte b { font-size: clamp(9px, 1.4vw, 12px); }
+}
+@media (min-aspect-ratio: 1/1) and (max-aspect-ratio: 4/3) and (max-height: 850px) {
+  #selecteur .det { display: none; }
+}
+
+/* Pendant le choix, le texte de conduite n'a pas à traverser le menu. */
+html:has(#selecteur.on) :is(#hint,#monde,#radio,#demo,#skip) { visibility: hidden; }
+@media (max-width: 680px), (max-height: 460px), (max-aspect-ratio: 4/3) {
+  #selecteur .carte img { filter: none; transition: none; }
+  #selecteur .carte:not(.sel)::after { background: rgba(4,5,9,.12); }
+}
 /* ----- fin de partie ----- */
 #runover { background: linear-gradient(90deg, rgba(0,0,0,.55), rgba(0,0,0,.22) 50%, rgba(0,0,0,.55)); padding-bottom: clamp(14px, 11vh, 100px); }
 #runover .pan { position: relative; width: min(92vw, 500px); padding: 24px 32px 0; border: 0; border-radius: 0; background: linear-gradient(180deg, rgba(18,18,20,.94), rgba(6,6,8,.94)); ${COINS(18)} }
@@ -152,14 +175,7 @@ html:has(#top.on, #selecteur.on, #profil.on) #sub { visibility: hidden; }
 #runover .l span { font-weight: 600; font-style: italic; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; opacity: .8; }
 #runover .l b { font-weight: 900; font-style: italic; font-size: 17px; }
 #runover .b, #profil .b { gap: 14px; padding: 0 5px; margin-top: 20px; }
-#runover button, #profil button { border-radius: 0; border: 1.5px solid rgba(255,255,255,.28); background: ${NOIR}; color: #fff; transform: skewX(-12deg); padding: 14px 8px 13px;
-  font: 800 12px/1 Focal, system-ui, sans-serif; letter-spacing: .16em; white-space: nowrap; box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
-  transition: transform .14s cubic-bezier(.2,1.4,.4,1), box-shadow .14s, color .12s, border-color .12s; }
-#runover button.sel { border-color: ${J}; color: ${J}; background: ${NOIR}; transform: skewX(-12deg) translate(-2px, -2px); box-shadow: 4px 4px 0 rgba(255,255,0,.28), inset 0 1px 0 rgba(255,255,255,.14); }
 #runover button[data-a="world"] { flex: 1.5; }
-#runover button.pri, #profil button.pri { border-color: ${J}; background: ${JAUNE}; color: #000; box-shadow: inset 0 1px 0 rgba(255,255,255,.8), inset 0 -2px 0 rgba(0,0,0,.18); }
-#runover button.pri.sel { background: ${JAUNE}; color: #000; transform: skewX(-12deg) translate(-2px, -2px); box-shadow: 5px 5px 0 #000, 5px 5px 0 1.5px rgba(255,255,255,.5), inset 0 1px 0 rgba(255,255,255,.8); }
-#runover button:active, #profil button:active { transform: skewX(-12deg) translate(1px, 1px); box-shadow: none; }
 #runover .k { margin: 16px 0 14px; font-weight: 700; font-style: italic; letter-spacing: .18em; opacity: .5; }
 #runover .bar { height: 4px; margin: 0 -32px; background: rgba(255,255,255,.1); }
 #runover .bar div { opacity: 1; }
@@ -199,7 +215,10 @@ html:has(#top.on, #selecteur.on, #profil.on) #sub { visibility: hidden; }
   #runover .w { margin: 3px 0 5px; font-size: 10px; } #runover .l div { padding: 3px 0 2px 16px; } #runover .l span { font-size: 11px; } #runover .l b { font-size: 14px; }
   #runover .b { margin-top: 10px; } #runover button { padding: 10px 6px 9px; } #runover .k { margin: 7px 0 7px; font-size: 9px; } #runover .bar { margin: 0 -24px; }
   html.ecran #sub { visibility: hidden; }
-  #monde { top: 44%; }
+  #monde { top: 32%; }
+  #monde img.nb3 { width: min(40vw, 64dvh); }
+  #monde .s { margin-top: 6px; letter-spacing: .12em; }
+  #hint { bottom: max(14px, env(safe-area-inset-bottom)); max-width: 57vw; font-size: 9px; letter-spacing: .055em; }
 }
 @media (min-height: 461px) and (max-height: 820px) and (min-aspect-ratio: 1/1) {
   /* écran de bureau peu haut : la fin de partie remonte un peu, la réplique de Murphy tient dessous sans mordre sur le panneau */
@@ -208,6 +227,14 @@ html:has(#top.on, #selecteur.on, #profil.on) #sub { visibility: hidden; }
 @media (max-width: 1000px) and (min-aspect-ratio: 1/1) {
   /* écran étroit en paysage : le titre de la radio monte en haut à gauche, il ne recouvre plus l'indication ni Murphy */
   #radio { top: calc(max(12px, env(safe-area-inset-top)) + 46px); bottom: auto; }
+}
+@media (max-width: 810px) and (min-aspect-ratio: 1/1) {
+  #score { left: calc(max(12px, env(safe-area-inset-left)) + 16vw); padding: 0 4px; width: 32vw; }
+  #sc-total { font-size: clamp(20px, 4.4vw, 28px); }
+  #sc-nom { display: none; }
+  #sc-label { margin-top: 3px; font-size: 9px; }
+  #radio { top: calc(max(12px, env(safe-area-inset-top)) + 59px); }
+  #radio b { font-size: 12px; }
 }
 @media (max-aspect-ratio: 1/1) {
   /* portrait : le compteur passe sous la rangée de boutons ; en bas, de bas en haut : indication, radio, Murphy */

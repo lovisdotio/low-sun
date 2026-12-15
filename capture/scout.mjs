@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const script=fileURLToPath(import.meta.url);
 const arg=process.argv[2], one=process.argv[3];
-const worlds=['cote','port','canyon','cote','polder','neon','canyon','polder'];
+const worlds=['cote','port','canyon','cote','port','neon','canyon','neon'];
 export function starts(){
   const list=[];
   for(const [i,w] of worlds.entries())for(const line of ['1.95','0.3','3.25','-1.5','4.85','vise','1.2','2.65','-0.55','5.5']){

@@ -18,13 +18,12 @@ export const TOUS_MONDES = [
   // >>> COMPLET cinq mondes de plus
   { id: 'terrasses', nom: 'TERRACE RISE', sous: 'flooded paddies in the sunrise mist' },
   { id: 'braise', nom: 'EMBER COAST', sous: 'black sand and lava fields at dusk' },
-  { id: 'polder', nom: 'TULIP POLDER', sous: 'canals, windmills and square turns' },
   { id: 'centre', nom: 'GLASS DISTRICT', sous: 'downtown towers after the rain' },
   { id: 'aurore', nom: 'AURORA REACH', sous: 'a frozen fjord under the northern lights' },
   // <<< COMPLET
 ];
-// >>> CINQ-MONDES Lovis (9 déc.) : cinq mondes seulement, les plus aboutis ; les autres restent dans le code mais ne sont plus proposés
-const GARDES = ['cote', 'neon', 'port', 'canyon', 'polder'];
+// >>> CINQ-MONDES Lovis (9 déc.) : quatre mondes en jeu, les plus aboutis ; les autres restent dans le code mais ne sont plus proposés
+const GARDES = ['cote', 'neon', 'port', 'canyon'];
 export const MONDES = TOUS_MONDES.filter(m => GARDES.includes(m.id));
 // <<< CINQ-MONDES
 
@@ -48,7 +47,6 @@ const R = {
   // >>> COMPLET
   terrasses: { JCT: 960, sun: [78, 7], palmA: { d: 10.2, sp: 19, jt: 5, h0: 8.5, hv: 4 }, palmB: { d: 27.0, sp: 23, jt: 7, h0: 10, hv: 5 }, oceanY: -60, expo: 1.0, arbres: 'palmier', arbre: 'Palm tree', fuite: 80 },
   braise: { JCT: 960, sun: [290, 3], palmA: { d: 11.0, sp: 40, jt: 4, h0: 7, hv: 3 }, palmB: { d: 30.0, sp: 40, jt: 6, h0: 8, hv: 3 }, oceanY: -2.6, expo: 1.45, arbres: 'palmier', arbre: 'Palm tree', nuit: true },
-  polder: { JCT: 960, sun: [125, 24], palmA: { d: 10.8, sp: 11, jt: 1, h0: 15, hv: 4 }, palmB: { d: 34.0, sp: 60, jt: 20, h0: 13, hv: 4 }, oceanY: -1.35, expo: 0.95, arbres: 'sapin', arbre: 'Poplar', echelleArbre: 1, fuite: 60 },
   centre: { JCT: 480, sun: [200, 34], palmA: { d: 10.0, sp: 14, jt: 1, h0: 9, hv: 3 }, palmB: { d: 18.0, sp: 17, jt: 3, h0: 10, hv: 3 }, oceanY: -40, expo: 1.05, arbres: 'palmier', arbre: 'Palm tree', fuite: 90 },
   aurore: { JCT: 960, sun: [200, 24], palmA: { d: 15.0, sp: 37, jt: 9, h0: 5, hv: 3 }, palmB: { d: -40.0, sp: 29, jt: 9, h0: 6, hv: 4 }, oceanY: -40, expo: 1.7, arbres: 'sapin', arbre: 'Birch', nuit: true },
   // <<< COMPLET
@@ -58,20 +56,21 @@ const R = {
 export const MONDE = Object.assign({ id }, MONDES.find(m => m.id === id), R[id]);
 export const ORIGINAL = id === 'cote';
 
-// Aller à un monde donné (écran de choix).
+// Un défi a son propre tracé et son propre trafic. Si on garde son numéro
+// lors d'un changement de monde, le niveau nous ramène à la ville de départ.
 export function allerMonde(cible) {
   const p = new URLSearchParams(location.search);
   if (cible === 'cote') p.delete('monde'); else p.set('monde', cible);
+  if (p.get('mode') === 'carrefour') {
+    p.delete('mode'); p.delete('niveau'); p.delete('nbot');
+    p.set('demo','0');
+  }
   p.delete('s0');
   location.search = p.toString();
 }
-// Le monde suivant (ou précédent) : recharge la page en gardant les autres paramètres (mode, voix, radio…).
 export function changerMonde(sens = 1) {
   const i = MONDES.findIndex(m => m.id === id), n = MONDES[(i + sens + MONDES.length) % MONDES.length];
-  const p = new URLSearchParams(location.search);
-  if (n.id === 'cote') p.delete('monde'); else p.set('monde', n.id);
-  p.delete('s0');
   try { sessionStorage.setItem('pilotage-monde-annonce', n.id); } catch (e) { /* rien */ }
-  location.search = p.toString();
+  allerMonde(n.id);
 }
 // <<< MONDES

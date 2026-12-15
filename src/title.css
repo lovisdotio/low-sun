@@ -1,0 +1,100 @@
+/* L'illustration, le logo et le cadre gardent la même position à la mise en route. */
+html.cover body > :not(#title-screen):not(#err):not(script) { display:none }
+.sunrise {
+  --edge:max(5.7vw,calc(env(safe-area-inset-left) + 12px));
+  --top:max(7.8vh,calc(env(safe-area-inset-top) + 12px));
+  --foot:max(8vh,calc(env(safe-area-inset-bottom) + 9px));
+  --logo:min(46vw,75vh,760px);
+  --menu:min(31vw,52vh,426px);
+  --gap:clamp(2px,.65vh,8px);
+  position:fixed; inset:0; isolation:isolate; overflow:hidden;
+  background:#17100c; z-index:900; user-select:none; -webkit-user-select:none;
+  font-family:Focal,system-ui,sans-serif; color:#fff;
+}
+.sunrise .backdrop, .sunrise::before { position:absolute; inset:0; pointer-events:none; z-index:-2 }
+.sunrise .backdrop { background:url("../titre/hero_wide.jpg") 68% 54%/cover no-repeat }
+.sunrise::before {
+  content:""; z-index:-1;
+  background:linear-gradient(90deg,rgba(18,9,5,.59),rgba(19,9,4,.27) 30%,transparent 55%),
+    linear-gradient(0deg,rgba(12,7,4,.54),transparent 34%);
+}
+.sunrise h1, #grid-start > img {
+  display:block; position:absolute; left:var(--edge); top:var(--top); margin:0;
+  width:var(--logo); filter:drop-shadow(2px 6px 1px rgba(19,6,0,.32)) drop-shadow(0 13px 27px #1b090750);
+}
+.sunrise h1 img { display:block; width:100% }
+#title-screen nav, #grid-start .progress {
+  position:absolute; left:calc(var(--edge) + .7vw); bottom:var(--foot);
+  display:grid; width:var(--menu); gap:var(--gap);
+}
+#title-screen a {
+  display:grid; align-items:center; position:relative;
+  min-height:44px; color:#fff; outline-offset:1px; touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent; transition:transform .13s ease-out;
+}
+#title-screen nav img {
+  display:block; width:100%; pointer-events:none; aspect-ratio:4;
+  filter:brightness(.87) drop-shadow(1px 4px 2px #0e060974);
+  transition:filter .13s ease-out;
+}
+#title-screen a.selected { transform:translateX(3.5%) }
+#title-screen a.selected img { filter:brightness(1.04) drop-shadow(1px 5px 2px #0d05048a) }
+#title-screen a:focus-visible { outline:2px solid #fff }
+#title-screen a:active { transform:translate(3%,2px) scale(.975) }
+#title-screen kbd {
+  position:absolute; right:103%; display:grid; place-items:center; width:1.7em; height:1.54em;
+  background:#0c0908db; border:1px solid #fff6; border-bottom-width:2px;
+  font:italic 850 clamp(11px,1.45vh,16px)/1 Focal,system-ui,sans-serif;
+  transform:skewX(-10deg); color:#eee;
+}
+#title-screen .selected kbd { color:#ffe809; border-color:#ffe809 }
+#grid-start { z-index:901; pointer-events:none }
+#grid-start .progress {
+  position:absolute; margin-left:1.2vw; width:calc(var(--menu) * .84);
+  bottom:calc(var(--foot) + var(--menu) * .36);
+  gap:10px; font:italic 900 clamp(13px,1.9vh,18px)/1 Focal,system-ui,sans-serif;
+  letter-spacing:.14em; text-align:left; text-transform:uppercase; text-shadow:1px 2px 1px #000;
+}
+#grid-start i { height:7px; transform:skewX(-19deg); background:#150c09ad; overflow:hidden; box-shadow:0 1px 0 #fff5 }
+#grid-start i::after { content:""; display:block; height:100%; width:50%; background:#ffe902; animation:warm 1.05s ease-in-out infinite }
+@keyframes warm { from { transform:translateX(-103%) } to { transform:translateX(208%) } }
+@keyframes brandIn { from { opacity:0; transform:translateX(-6%) } to { opacity:1; transform:translateX(0) } }
+@keyframes keysIn { from { opacity:0; transform:translateY(11px) } to { opacity:1; transform:translateY(0) } }
+@media(prefers-reduced-motion:no-preference) {
+  #title-screen h1 { animation:brandIn .44s cubic-bezier(.15,.83,.26,1) both }
+  #title-screen a img { animation:keysIn .34s ease-out .1s backwards }
+  #title-screen a:nth-child(2) img { animation-delay:.15s }
+  #title-screen a:nth-child(3) img { animation-delay:.20s }
+}
+@media(max-aspect-ratio:4/3) {
+  .sunrise .backdrop { background-position:68% 49% }
+  .sunrise { --menu:min(36vw,49vh,392px); --logo:min(52vw,70vh,660px) }
+}
+@media(max-aspect-ratio:1/1) {
+  .sunrise {
+    --top:max(5vh,calc(env(safe-area-inset-top) + 12px));
+    --foot:max(3.6vh,calc(env(safe-area-inset-bottom) + 5px));
+    --logo:min(88vw,61vh,585px); --menu:min(74vw,36vh,384px);
+    --edge:calc((100% - var(--logo)) / 2); --gap:clamp(1px,.43vh,5px);
+    background:#130f0d;
+  }
+  .sunrise .backdrop {
+    bottom:17%; background-image:url("../titre/hero_tall.jpg"); background-position:50% 86%;
+  }
+  .sunrise::before {
+    background:linear-gradient(0deg,#130f0d 17%,#130f0d79 28%,transparent 38%),
+      linear-gradient(180deg,#2211024f,transparent 35%);
+  }
+  #title-screen nav { left:calc((100% - var(--menu))/2) }
+  #title-screen a.selected { transform:scale(1.04) }
+  #title-screen a:active { transform:scale(.97) }
+  #grid-start .progress { left:calc(50% - var(--menu) * .42); margin-left:0; text-align:center }
+}
+@media(max-height:440px) and (min-aspect-ratio:1/1) {
+  .sunrise { --top:max(4vh,env(safe-area-inset-top)); --foot:max(4vh,env(safe-area-inset-bottom)); --logo:min(44vw,71vh); --gap:0px }
+}
+@media(pointer:coarse),(max-width:880px),(max-aspect-ratio:1/1) { #title-screen kbd { display:none } }
+@media(prefers-reduced-motion:reduce) {
+  #grid-start i::after { animation:none; width:100% }
+  #title-screen a, #title-screen nav img { transition:none }
+}

@@ -1,6 +1,6 @@
 // Rouler partout et tout casser (mode crash).
 // - La voiture du joueur quitte la chaussée : trottoir, promenade, plage, eau, jetées. Elle suit le sol (hauteur, tangage, roulis),
-//   saute les bordures et le muret, s'enlise dans l'eau, bute contre les façades et les garde-corps.
+//   saute les bordures et le muret, s'enlise dans l'eau, bute contre les façades et arrache les garde-corps.
 // - Chaque objet du décor est un groupe de boîtes sous une clé stable (world.objet) : percuté, il quitte le décor pour de bon,
 //   ses morceaux volent avec une vraie trajectoire, un son part, des points tombent. Les palmiers basculent et restent couchés.
 // - Les passants percutés sont confiés à world.projeter. Le rez-de-chaussée des immeubles casse : vitrines, murs éventrés, auvents.
@@ -74,7 +74,7 @@ const TYPES = {
   neon:         { id: 34, nom: 'Neon sign',       pts: 250, m: 20,  accroche: 1, mat: 'verre', elec: 1 },
   enseigne:     { id: 35, nom: 'Shop sign',       pts: 200, m: 20,  accroche: 1, mat: 'verre', elec: 1 },
   // >>> MONDES objets des nouveaux mondes
-  glissiere:    { id: 50, nom: 'Guardrail',       pts: 120, m: 160, vMin: 3,   perte: 0.04, mat: 'metal' },
+  glissiere:    { id: 50, nom: 'Guardrail',       pts: 120, m: 160, vMin: 3,   perte: 0.04, mat: 'metal', bord:true },
   balise:       { id: 51, nom: 'Snow pole',       pts: 40,  m: 4,   vMin: 1,   perte: 0.002, mat: 'bois' },
   panneau:      { id: 52, nom: 'Road sign',       pts: 120, m: 25,  vMin: 2,   perte: 0.01, mat: 'metal' },
   rocher:       { id: 53, nom: 'Boulder',         pts: 220, m: 340, vMin: 6,   perte: 0.12, mat: 'pierre' },
@@ -82,7 +82,7 @@ const TYPES = {
   pompe:        { id: 55, nom: 'Fuel pump',       pts: 650, m: 300, vMin: 2,   perte: 0.08, mat: 'metal', elec: 1 },
   poteau:       { id: 56, nom: 'Power pole',      pts: 450, m: 360, vMin: 5,   perte: 0.10, mat: 'bois', elec: 1 },
   botte:        { id: 57, nom: 'Hay bale',        pts: 90,  m: 120, vMin: 2,   perte: 0.03, mat: 'plante' },
-  barriere:     { id: 58, nom: 'Fence',           pts: 60,  m: 20,  vMin: 1,   perte: 0.01, mat: 'bois' },
+  barriere:     { id: 58, nom: 'Fence',           pts: 60,  m: 20,  vMin: 1,   perte: 0.01, mat: 'bois', bord:true },
   bateau:       { id: 59, nom: 'Boat',            pts: 900, m: 900, vMin: 2.5, perte: 0.18, mat: 'bois' },
   panneauPub:   { id: 60, nom: 'Billboard',       pts: 500, m: 300, vMin: 3,   perte: 0.08, mat: 'bois', elec: 1 },
   chalet:       { id: 61, nom: 'Chalet',          pts: 1200, m: 1000, vMin: 2.5, perte: 0.22, mat: 'bois' },
@@ -105,10 +105,17 @@ const TYPES = {
   pneus:        { id: 76, nom: 'Tire stack',      pts: 80,  m: 50,  vMin: 1,   perte: 0.015, mat: 'toile' },
   distrib:      { id: 77, nom: 'Vending machine', pts: 350, m: 250, vMin: 2,   perte: 0.06, mat: 'verre', elec: 1 },
   chariot:      { id: 78, nom: 'Forklift',        pts: 600, m: 900, vMin: 2.5, perte: 0.18, mat: 'metal' },
+  // Les travées cèdent sans modifier la vitesse de la voiture ni le lancer d'une épave.
+  rambarde:  { id:79, nom:'Guardrail', pts:95, m:96, vMin:.6, perte:0, mat:'metal', bord:true },
+  grillage:  { id:80, nom:'Wire fence',pts:85, m:68, vMin:.6, perte:0, mat:'metal', bord:true },
+  ganivelle: { id:81, nom:'Fence',     pts:45, m:24, vMin:.6, perte:0, mat:'bois',  bord:true },
+  lice:      { id:82, nom:'Gate',      pts:90, m:48, vMin:.6, perte:0, mat:'metal', bord:true },
   // <<< DEMAIN-CARREFOURS
 };
 const VITRINE = { pts: 500, nom: 'Storefront' }, EVENTRE = { pts: 800, nom: 'Wall smash' }, SAUT = { pts: 250, nom: 'Wall jump' };
 const cle = (id, s, d) => id * 1099511627776 + Math.round(s * 8) * 4096 + Math.round((d + 250) * 8);
+
+import { piece, brokenPiece } from './props.js';
 
 export class Casse {
   constructor({ gl, world, crash, score, sound, palmTex }) {
@@ -116,7 +123,7 @@ export class Casse {
     world.casse = this;
     this.seed = 20261128;
     // registre du décor proche, refait à chaque reconstruction
-    this.objs = new Map(); this.liste = []; this.palms = []; this.poses = []; this.immeubles = []; this.aFinir = false;
+    this.objs = new Map(); this.bords = []; this.liste = []; this.palms = []; this.poses = []; this.immeubles = []; this.aFinir = false;
     this.partis = new Map();              // clé d'un objet cassé → son abscisse (pour l'oublier loin derrière)
     this.marques = new Map();             // palmiers marqués « abattus » dans la table : clé → { i, v, s }
     this.trousL = []; this.trous = new Float32Array(32);      // rez-de-chaussée cassés : abscisse, demi-largeur, haut, bas
@@ -132,7 +139,7 @@ export class Casse {
     this.stats = { parEpave: 0, casses: 0, passants: 0, palmiers: 0, sauts: 0, vitrines: 0, eventres: 0, remises: 0, invalide: 0, sousSol: 0, gardeFou: 0, enlise: 0, parType: {} };
     this._a = {}; this._pp = [];
     // morceaux : des boîtes qui tournent, rebondissent et se couchent
-    this.M = { n: 0, s: new Float64Array(MAXM), d: new Float32Array(MAXM), y: new Float32Array(MAXM), v: new Float32Array(MAXM * 3), q: new Float32Array(MAXM * 4),
+    this.M = { n: 0, skin: Array(MAXM).fill(null), s: new Float64Array(MAXM), d: new Float32Array(MAXM), y: new Float32Array(MAXM), v: new Float32Array(MAXM * 3), q: new Float32Array(MAXM * 4),
       w: new Float32Array(MAXM * 3), h: new Float32Array(MAXM * 3), col: new Float32Array(MAXM * 4), style: new Uint8Array(MAXM), life: new Float32Array(MAXM), rest: new Uint8Array(MAXM) };
     // particules
     const Gr = this.Gr = { n: 0, s: new Float64Array(MAXG), kind: new Uint8Array(MAXG), pose: new Uint8Array(MAXG) };
@@ -174,21 +181,13 @@ export class Casse {
     if (d < 19) return 0;
     let m = w.mur(s, d);
     const jd = jctDist(s);
-    if (jd < 16) {
-      // jetée du carrefour : garde-corps du tablier et de la plate-forme, pavillon (son emprise réelle)
-      if (d > 19.6 && d < 143.3 && jd > 4.95 && jd < 5.35) m = Math.max(m, 1.1);
-      if (d >= 143.1 && d < 165.3) {
-        if (jd > 14.7 && jd < 15.1) m = Math.max(m, 1.0);
-        if (d < 143.5 && jd > 5.35 && jd < 15.1) m = Math.max(m, 1.0);
-        if (d > 164.9 && jd < 15.1) m = Math.max(m, 1.0);
-        if (d > 156.2 && d < 163.2 && jd < 6) m = Math.max(m, 3.4);
-      }
-    }
+    // Les garde-corps sont des objets cassables. Seuls les pavillons
+    // restent des obstacles fixes lors du retour par la jetée.
+    if (d>156.2 && d<163.2 && jd<6) m=Math.max(m,3.4);
     if (d > 19.6 && d < 180) {
       const b = Math.floor(s / 120);
       if (((b % 10) + 10) % 10 === 4) {
         const u = Math.abs(s - b * 120 - 60);
-        if (u > 2.3 && u < 2.7) m = Math.max(m, 1.0);                 // garde-corps de la jetée de bois
         if (d > 165 && u < 4.5) m = Math.max(m, 3.2);                 // son pavillon
       }
     }
@@ -213,7 +212,7 @@ export class Casse {
   // ---------- registre des objets (appelé par world.js pendant la construction du décor) ----------
   debut() {
     const p = this.world.p;
-    this.objs.clear(); this.liste.length = 0; this.palms.length = 0; this.poses.length = 0; this.immeubles.length = 0;
+    this.objs.clear(); this.liste.length = 0; this.bords.length=0; this.palms.length = 0; this.poses.length = 0; this.immeubles.length = 0;
     this.aFinir = true; this.sale = 0;
     for (const [k, s] of this.partis) if (s < p.s - 400) this.partis.delete(k);
     let chg = false;
@@ -225,9 +224,12 @@ export class Casse {
   // Ouvre un objet : renvoie son groupe, 0 s'il a déjà été cassé (ses boîtes sont alors ignorées), null s'il est trop loin pour compter.
   objet(type, s, d) {
     const T = TYPES[type], p = this.world.p;
-    if (!T || s < p.s - 110 || s > p.s + 160) return null;
+    if (!T) return null;
+    const far=s<p.s-110 || s>p.s+160;
+    if (far && !T.bord && type!=='poteau') return null;
     const k = cle(T.id, s, d);
     if (this.partis.has(k)) return 0;
+    if (far) return null;
     let o = this.objs.get(k);
     if (!o) { o = { k, T, type, s, d, b: [], c: [], occ: null, bas: null, parti: false, cs: s, cd: d, hs: 0, hd: 0 }; this.objs.set(k, o); this.liste.push(o); }
     return o;
@@ -246,27 +248,32 @@ export class Casse {
   // Une personne posée par le décor (cliente d'une terrasse, joueur de volley…) : elle sera rendue avec les passants, sous une clé stable.
   poser(o, s, d, y, h, seed) {
     const k = cle(40, s, d);
-    this.poses.push({ k, s, d, y, h, seed });
+    this.poses.push({ k, s, d, y, h, seed, assis:o?.direction || 0 });
     if (o) (o.occ || (o.occ = [])).push(k);
   }
   occupants() {
     if (this.aFinir) this.finir();
     const w = this.world;
-    for (const q of this.poses) w.addPieton(q.k, q.s, q.d, q.y, q.h, q.seed, 0);
+    for (const q of this.poses) w.addPieton(q.k, q.s, q.d, q.y, q.h, q.seed, 0, q.assis);
   }
   // Fin de construction : emprise au sol de chaque objet (ses boîtes basses), groupes vides écartés.
   finir() {
     this.aFinir = false;
     const B = this.world.boxes, L = this.liste;
+    this.bords.length=0;
     let n = 0;
     for (const o of L) {
       if (!o.b.length) { this.objs.delete(o.k); continue; }
       let s0 = 1e12, s1 = -1e12, d0 = 1e12, d1 = -1e12;
       o.bas = [];
+      if(o.T.bord) { this.bords.push(o); o.low=Infinity; o.high=-Infinity; }
       for (const i of o.b) {
         const bs = B[i + 12], bd = B[i + 13], hs = B[i + 4] * 0.5, hd = B[i + 6] * 0.5, g = this.sol(bs, bd);
         s0 = Math.min(s0, bs - hs); s1 = Math.max(s1, bs + hs); d0 = Math.min(d0, bd - hd); d1 = Math.max(d1, bd + hd);
-        if (B[i + 1] - g < 1.5 && B[i + 1] + B[i + 5] - g > 0.02) o.bas.push(bs, bd, hs + 0.02, hd + 0.02);
+        if(o.T.bord) {
+          o.low=Math.min(o.low,B[i+1]); o.high=Math.max(o.high,B[i+1]+B[i+5]);
+        }
+        if (o.T.bord || (B[i + 1] - g < 1.5 && B[i + 1] + B[i + 5] - g > 0.02)) o.bas.push(bs, bd, hs + 0.02, hd + 0.02);
       }
       o.cs = (s0 + s1) * 0.5; o.cd = (d0 + d1) * 0.5; o.hs = (s1 - s0) * 0.5; o.hd = (d1 - d0) * 0.5;
       if (o.T.mur) { const i = o.b[0]; o.s0 = s0; o.s1 = s1; o.face = d1; o.style = Math.round(B[i + 7]); o.col = [B[i + 8], B[i + 9], B[i + 10]]; this.immeubles.push(o); }
@@ -479,7 +486,7 @@ export class Casse {
     }
   }
 
-  // Murs : façades, garde-corps, pavillons, flancs des jetées. On glisse le long d'un mur pris de biais, on s'arrête net de face.
+  // Murs : façades, pavillons, flancs des jetées. On glisse le long d'un mur pris de biais, on s'arrête net de face.
   murs(dt) {
     const p = this.world.p, c = this.crash;
     const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
@@ -572,10 +579,12 @@ export class Casse {
   // Objets du décor et palmiers sous la voiture.
   heurts(cy, sy) {
     const p = this.world.p, L = this.liste;
-    if (p.v < 0.3 || this.y > this.sol0 + 1.3) return;
+    if (p.v < 0.3) return;
+    const airborne=this.y > this.sol0+1.3;
     for (let j = 0; j < L.length; j++) {
       const o = L[j];
       if (o.parti || o.T.mur || o.T.accroche) continue;
+      if(o.T.bord ? this.y>o.high || this.y+1.32<o.low : airborne) continue;
       const ds = o.cs - p.s, dd = o.cd - p.d;
       if (Math.abs(ds) > o.hs + 3.4 || Math.abs(dd) > o.hd + 3.4) continue;
       const A = o.bas;
@@ -586,6 +595,7 @@ export class Casse {
         break;
       }
     }
+    if(airborne)return;
     for (const q of this.palms) {
       if (q.parti) continue;
       const ds = q.s - p.s, dd = q.d - p.d;
@@ -595,11 +605,11 @@ export class Casse {
     }
   }
   // Rectangle de la voiture contre une boîte alignée sur la route (axes séparateurs).
-  touche(ds, dd, hs, hd, cy, sy) {
+  touche(ds, dd, hs, hd, cy, sy, length=DL, width=DW) {
     const ac = Math.abs(cy), as = Math.abs(sy);
-    if (Math.abs(ds) > hs + DL * ac + DW * as || Math.abs(dd) > hd + DL * as + DW * ac) return false;
-    if (Math.abs(ds * cy + dd * sy) > DL + hs * ac + hd * as) return false;
-    return Math.abs(-ds * sy + dd * cy) <= DW + hs * as + hd * ac;
+    if (Math.abs(ds) > hs + length * ac + width * as || Math.abs(dd) > hd + length * as + width * ac) return false;
+    if (Math.abs(ds * cy + dd * sy) > length + hs * ac + hd * as) return false;
+    return Math.abs(-ds * sy + dd * cy) <= width + hs * as + hd * ac;
   }
   // Trop lent pour casser : l'objet tient, la voiture le contourne ou s'arrête contre lui.
   resister(bs, bd, cy, sy) {
@@ -630,9 +640,24 @@ export class Casse {
     const une = (b) => {
       if (b.sleep || Math.abs(b.s - p.s) > 90) return;
       const v = Math.hypot(b.vs, b.vd);
-      if (!(v >= 2.5)) return;
-      if (!(b.y - HC - this.sol(b.s, b.d) < 2.2)) return;             // elle passe au-dessus des têtes
       const cy = Math.cos(b.yaw), sy = Math.sin(b.yaw);
+      // L'emprise calculée par le solveur suit aussi les voitures sur le
+      // toit, les camions et les chutes presque verticales.
+      if ((v>=.6 || b.vy< -1) && this.bords.length) {
+        for(const o of this.bords) {
+          if (o.parti || b.cy-b.eY>o.high || b.cy+b.eY<o.low ||
+              (v<o.T.vMin && b.vy> -o.T.vMin)) continue;
+          if(!this.touche(o.cs-b.cs,o.cd-b.cd,o.hs+.02,o.hd+.02,cy,sy,b.eL,b.eW))continue;
+          this.casser(o,b.vs,b.vd,b.cs,b.cd);
+          if(o.T.perte && v>=4) {
+            const f=1-Math.min(.5,o.T.perte*1.5);
+            b.vs*=f; b.vd*=f;
+          }
+          this.stats.parEpave++;
+        }
+      }
+      if (!(v >= 2.5)) return;
+      if (!(b.y - HC - this.sol(b.s, b.d) < 2.2)) return;
       if (!L) L = w.pietonsProches(this.time, this._pp);
       for (let i = L.length - 1; i >= 0; i--) {
         const e = L[i], ds = e.sn - b.s, dd = e.d - b.d;
@@ -644,7 +669,7 @@ export class Casse {
       }
       if (v < 4) return;
       for (const o of this.liste) {
-        if (o.parti || o.T.mur || o.T.accroche || v < Math.max(o.T.vMin, 4)) continue;
+        if (o.parti || o.T.bord || o.T.mur || o.T.accroche || v < Math.max(o.T.vMin, 4)) continue;
         if (Math.abs(o.cs - b.s) > o.hs + 3.4 || Math.abs(o.cd - b.d) > o.hd + 3.4) continue;
         const A = o.bas;
         for (let k = 0; k < A.length; k += 4) {
@@ -764,7 +789,7 @@ export class Casse {
     const w = this.world, B = w.boxes, T = o.T;
     this.partis.set(o.k, o.s);
     const part = o.b.length > 12 ? 0.6 : 1;
-    for (const i of o.b) { this.eclater(i, T, vs, vd, cs, cd, part); B[i + 4] = B[i + 5] = B[i + 6] = 0; }
+    for (const i of o.b) { this.eclater(i, T, vs, vd, cs, cd, part, brokenPiece(piece(o.type,B,i))); B[i + 4] = B[i + 5] = B[i + 6] = 0; }
     this.sale |= 1;
     if (o.c.length) { for (const i of o.c) w.cards[i + 5] = 0; this.sale |= 4; }
     if (o.occ) {
@@ -776,7 +801,7 @@ export class Casse {
     this.stats.casses++; this.stats.parType[o.type] = (this.stats.parType[o.type] || 0) + 1;
   }
   // Une boîte du décor devient des morceaux : planches pour ce qui est long, panneaux pour ce qui est creux (kiosque, cabine), éclats pour le verre.
-  eclater(i, T, vs, vd, cs, cd, part) {
+  eclater(i, T, vs, vd, cs, cd, part, skin = null) {
     const B = this.world.boxes;
     const bs = B[i + 12], bd = B[i + 13], y0 = B[i + 1], sx = B[i + 4], sy = B[i + 5], sz = B[i + 6], st = Math.round(B[i + 7]);
     if (!(sx * sy * sz > 0)) return;
@@ -795,8 +820,31 @@ export class Casse {
       const co = V > 1 ? ((-(ps - cs) * vd + (pd - cd) * vs) / V >= 0 ? 1 : -1) * (1 + this.rnd() * 3.5) * Math.min(1, V / 12) : 0;
       const ux = V > 1 ? vs / V : 0, uy = V > 1 ? vd / V : 0;
       this.morceau(ps, py, pd, hs, hy, hd, style, col[0], col[1], col[2], seed, vs * tr + rs * ec - uy * co,
-        toile ? 3.5 + this.rnd() * 3 + V * 0.05 : (1.0 + this.rnd() * 2.6 + V * 0.07 * leger) * clamp(1.3 - haut / 4, 0.2, 1), vd * tr + rd * ec + ux * co, 24);
+        toile ? 3.5 + this.rnd() * 3 + V * 0.05 : (1.0 + this.rnd() * 2.6 + V * 0.07 * leger) * clamp(1.3 - haut / 4, 0.2, 1), vd * tr + rd * ec + ux * co, 24, skin);
     };
+    if (st===10 && T.bord) {
+      // Rupture sur la fixation la plus proche du choc. Les lisses
+      // s'enroulent, le montant part séparément et le grillage se déchire.
+      const along=sx>sz, len=Math.max(sx,sz), mesh=T===TYPES.grillage;
+      const cut=clamp(along?cs-bs:cd-bd,-len*.28,len*.28);
+      for(const [a,b] of [[-len*.5,cut],[cut,len*.5]]){
+        const mid=(a+b)*.5, hs=(b-a)*.5, x=along?bs+mid:bs, z=along?bd:bd+mid;
+        skin='bentMetal';
+        lance(x,y0+sy*.95,z,along?hs:.055,.058,along?.055:hs);
+        if(mesh) {
+          skin='tornMesh';
+          lance(x,y0+sy*.48,z,hs,.46*sy,.19);
+        } else {
+          lance(x,y0+sy*.48,z,along?hs:.041,.04,along?.041:hs);
+        }
+      }
+      skin='rod';
+      for(const side of [-1,1]) lance(bs+(along?len*.48*side:0),y0+sy*.47,
+        bd+(along?0:len*.48*side),.046,.47*sy,.046);
+      return;
+    }
+    if(T===TYPES.glissiere && (st===16 || st===17)) skin='bentMetal';
+    if(T===TYPES.ganivelle && sy>1) skin='splinter';
     const parts = (L) => (L > 1.7 ? Math.min(4, Math.ceil(L / 1.25 * part)) : 1);
     if (st === 9 || st === 5) { lance(bs, y0 + sy * 0.5, bd, sx * 0.5, sy * 0.5, sz * 0.5); if (st === 5 && this.rnd() < 0.5) this.etincelle(bs, y0, bd, 0, 0, 3); return; }
     if (Math.min(sx, sy, sz) > 0.9) {
@@ -1150,11 +1198,14 @@ export class Casse {
 
   // ---------- morceaux ----------
   // Une boîte de demi-côtés (hs le long de la route, hy en hauteur, hd en travers), lancée à (vs, vy, vd).
-  morceau(s, y, d, hs, hy, hd, style, r, g, b, seed, vs, vy, vd, life) {
+  morceau(s, y, d, hs, hy, hd, style, r, g, b, seed, vs, vy, vd, life, skin = null) {
     const M = this.M;
     let i = M.n;
     if (i >= MAXM) { i = -1; let lo = 1e9; for (let k = 0; k < MAXM; k++) if (M.rest[k] && M.life[k] < lo) { lo = M.life[k]; i = k; } if (i < 0) return; }
     else M.n++;
+    // La géométrie graphique suit la pose de la pièce, avec sa couleur d'origine.
+    M.skin[i] = skin || (style===12?'splinter':style===13||style===10||style===8?'bentMetal':
+      style===6||style===15||style===7?'shale':null);
     M.s[i] = s; M.y[i] = y; M.d[i] = d; M.v[i * 3] = vs; M.v[i * 3 + 1] = vy; M.v[i * 3 + 2] = vd;
     M.q[i * 4] = 1; M.q[i * 4 + 1] = 0; M.q[i * 4 + 2] = 0; M.q[i * 4 + 3] = 0;
     const k = clamp(4 / Math.max(hs, hy, hd, 0.25), 2, 16) * (0.4 + Math.hypot(vs, vd) / 20);
@@ -1170,6 +1221,7 @@ export class Casse {
       if (M.life[i] <= 0 || M.s[i] < p.s - 80) {
         const j = --M.n;
         if (i !== j) {
+          M.skin[i] = M.skin[j];
           M.s[i] = M.s[j]; M.d[i] = M.d[j]; M.y[i] = M.y[j]; M.life[i] = M.life[j]; M.rest[i] = M.rest[j]; M.style[i] = M.style[j];
           for (let k = 0; k < 3; k++) { M.v[i * 3 + k] = M.v[j * 3 + k]; M.w[i * 3 + k] = M.w[j * 3 + k]; M.h[i * 3 + k] = M.h[j * 3 + k]; }
           for (let k = 0; k < 4; k++) { M.q[i * 4 + k] = M.q[j * 4 + k]; M.col[i * 4 + k] = M.col[j * 4 + k]; }
@@ -1425,8 +1477,10 @@ export class Casse {
     const gl = this.gl, M = this.M, w = this.world, road = w.road, a = this._a, ox = w.origin.x, oz = w.origin.z;
     if (M.n) {
       const B = this.mBuf;
+      let count = 0;
       for (let i = 0; i < M.n; i++) {
-        const o = i * MSTR;
+        if (M.skin[i] && this.scenery?.ready && this.scenery.library[M.skin[i]]) continue;
+        const o = count++ * MSTR;
         road.at(M.s[i], a);
         B[o] = a.x + Math.cos(a.th) * M.d[i] - ox; B[o + 1] = M.y[i]; B[o + 2] = a.z - Math.sin(a.th) * M.d[i] - oz; B[o + 3] = a.th;
         B[o + 4] = M.q[i * 4 + 1]; B[o + 5] = M.q[i * 4 + 2]; B[o + 6] = M.q[i * 4 + 3]; B[o + 7] = M.q[i * 4];
@@ -1436,8 +1490,8 @@ export class Casse {
       }
       setCommon(this.pM);
       gl.bindVertexArray(this.mVao.va);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.mVao.ib); gl.bufferData(gl.ARRAY_BUFFER, B.subarray(0, M.n * MSTR), gl.DYNAMIC_DRAW);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, M.n);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.mVao.ib); gl.bufferData(gl.ARRAY_BUFFER, B.subarray(0, count * MSTR), gl.DYNAMIC_DRAW);
+      if (count) gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, count);
     }
     // >>> ARBRES palmiers abattus : le tronc et sa couronne, la souche, les palmes détachées
     if (this.chus.length || this.palmes.length) this.dessinerChus(setCommon, pPalm);

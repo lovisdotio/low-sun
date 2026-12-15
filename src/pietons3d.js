@@ -3,6 +3,8 @@
 // Près de la caméra, chaque passant du décor est dessiné avec l'un des huit personnages ; au loin, les silhouettes plates restent.
 // Les passants percutés (world.ragdolls) sont dessinés ici aussi, en vol puis couchés.
 import { Program } from './glx.js';
+import { MONDE } from './monde.js';
+import { visible } from './visibility.js';
 import { HEAD, COMMON } from './sh_common.js';
 
 const NOMS = ['lin', 'robe', 'coureur', 'blouse', 'chemise', 'sport', 'casquette', 'veste'];
@@ -229,14 +231,19 @@ layout(location = 5) in vec4 aPoids;     // et leurs poids
 uniform sampler2D uOs;                   // os des pantins : une ligne par pantin, trois texels par os (les trois lignes de sa matrice)
 // <<< MANNEQUIN
 uniform mat4 uViewProj;
-uniform highp usampler2D uVat;           // une ligne par pose, une colonne par sommet
+uniform highp usampler2D uVat;
+uniform float uTime;
+uniform int uVertexCount;
 uniform vec3 uLo;
 uniform vec3 uHi;
 uniform float uPoses;
 out vec3 vPos;
 out vec3 vN;
 out vec2 vUV;
-vec3 pose(int ligne){ return uLo + vec3(texelFetch(uVat, ivec2(gl_VertexID, ligne), 0).rgb) / 65535.0 * (uHi - uLo); }
+vec3 pose(int ligne){
+  int i = ligne * uVertexCount + gl_VertexID;
+  return uLo + vec3(texelFetch(uVat, ivec2(i & 1023, i >> 10), 0).rgb) / 65535.0 * (uHi - uLo);
+}
 void main(){
   int n = int(uPoses);
   vec3 p;
@@ -259,6 +266,15 @@ void main(){
     nr = normalize(vec3(dot(r0.xyz, nr), dot(r1.xyz, nr), dot(r2.xyz, nr)));
   }
   // <<< MANNEQUIN
+  if(iPar.y< -2.5 || iPar.y== -1.0){
+    // Respiration et mouvements de tête discrets. Le bassin reste sur le siège.
+    float cycle=uTime*(1.19+.46*iPar.w)+61.*iPar.w;
+    float neck=iPar.y== -1.0?iPar.x*.80:1.09;
+    float turn=.089*sin(cycle*.61)*smoothstep(neck,neck+.13,p.y);
+    mat2 r=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
+    p.xz=r*p.xz; nr.xz=r*nr.xz;
+    p.y+=.005*sin(cycle)*smoothstep(.79,1.14,p.y);
+  }
   float th = iPosTh.w;
   vec3 fw = vec3(sin(th), 0.0, cos(th)), rt = vec3(cos(th), 0.0, -sin(th));
   vec3 wp = iPosTh.xyz + rt * p.x + vec3(0.0, p.y, 0.0) + fw * p.z;
@@ -285,6 +301,10 @@ void main(){
   float ndl = max(dot(n, uSunDir), 0.0);
   // lumière rasante de fin de journée : soleil chaud d'un côté, ciel de l'autre, un peu de rebond du sol
   vec3 col = alb * (SUN_E * ndl * 0.92 + ambient(n) * 1.05 + vec3(0.050, 0.038, 0.026) * max(-n.y, 0.0));
+  ${MONDE.nuit?`
+  // Les enseignes renvoient une lumière latérale peu saturée sur les passants.
+  float rim=pow(max(0.,1.+dot(n,toF/dist)),2.);
+  col+=alb*vec3(.105,.125,.18)+(.065*rim)*mix(vec3(.18,.30,.66),vec3(.76,.19,.24),n.x*.5+.5);`:''}
   col *= 0.72 + 0.28 * smoothstep(0.0, 0.35, vPos.y - 0.02);   // pieds un peu assombris près du sol
   o = enc(applyHaze(col, toF / dist, dist), 0.30);
 }
@@ -314,19 +334,65 @@ void main(){
 }
 `;
 // <<< MANNEQUIN
+// Poses de terrasse calculées une fois à partir des articulations propres à
+// chaque personnage. Les lignes au-dessus de MAXR sont réservées au décor.
+const ASSISES=4, ASSIS_H=1.70;
+// Sur certains maillages les manchettes et le pantalon partagent une couture.
+// Garder cette main sur la cuisse. Choix stable, sans tirage dans la simulation.
+const ASSIS_PAR_TYPE=[[0,3],[1],[0,1,2,3],[3],[0,1,2,3],[0,3],[1,3],[3]];
+function assise(sq, variante, dest) {
+  const J=sq.J, H=ASSIS_H;
+  const point=i=>Array.from(J.slice(i*3,i*3+3),v=>v*H);
+  const plus=(a,b)=>a.map((x,i)=>x+b[i]);
+  const moins=(a,b)=>a.map((x,i)=>x-b[i]);
+  const unit=a=>a.map(x=>x/Math.hypot(...a));
+  const tourner=(R,a)=>[0,3,6].map(j=>R[j]*a[0]+R[j+1]*a[1]+R[j+2]*a[2]);
+  const attache=(i,R,src,cible)=>os(dest,12*i,R,...src,...cible);
+  const bassin=point(0).map((n,i)=>(n+point(1)[i])*.5);
+  const centre=[0,.529,-.022];
+  const inclinaison=[.148,.032,.202,.087][variante];
+  const buste=tour(1,0,0,inclinaison,m3());
+  const haut=p=>plus(centre,tourner(buste,moins(p,bassin)));
+  for(let i=0;i<4;i++)attache(i,buste,bassin,centre);
+  const cou=point(5);cou[1]-=.14;
+  const visage=mul(tour(0,1,0,[.19,-.25,-.08,.15][variante],m3()),
+                    tour(1,0,0,[.02,-.07,.12,.032][variante],m3()),m3());
+  for(let i=4;i<6;i++)attache(i,visage,cou,haut(cou));
+  // Préserver la longueur de chaque segment en visant les points d'appui.
+  function membre(osIndex,a,b,origine,cible) {
+    const u=moins(point(b),point(a)),v=moins(cible,origine);
+    const R=vers(...unit(u),...unit(v),m3());
+    attache(osIndex,R,point(a),origine);
+    return plus(origine,tourner(R,u));
+  }
+  for(let c=0;c<2;c++){
+    const signe=c?1:-1,j=10+c*2,osJ=10+3*c;
+    const hanche=plus(centre,moins(point(c),bassin));
+    const genou=membre(osJ,c,j,hanche,[.121*signe,.478,.40]);
+    const cheville=membre(osJ+1,j,j+1,genou,[.136*signe,.09,.33+signe*.047]);
+    cheville[1]=point(j+1)[1]+.008;
+    attache(osJ+2,tour(0,1,0,.13*signe,m3()),point(j+1),cheville);
+    const epaule=haut(point(3+c)),osA=6+c*2;
+    const table=variante===2||c===variante;
+    const coude=membre(osA,3+c,osA,epaule,[.193*signe,.794,table?.186:-.012]);
+    membre(osA+1,osA,osA+1,coude,[signe*(table?.107:.173),table?.797:.527,table?.502:.136]);
+  }
+}
+
 export class Pietons3d {
-  constructor(gl) {
+  constructor(gl, compact = false) {
     this.gl = gl;
+    this.compact = compact;
     this.pret = false;
     this.prog = new Program(gl, VS, FS, 'passants en volume');
     this.types = [];
     this.n = 0;
     // >>> MANNEQUIN matrices des os des pantins : une ligne par pantin (16 os × 3 texels)
-    this.osBuf = new Float32Array(MAXR * NOS * 12); this.nOs = 0;
+    this.osBuf = new Float32Array((MAXR+NOMS.length*ASSISES) * NOS * 12); this.nOs = 0;
     this.osTex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, this.osTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NOS * 3, MAXR, 0, gl.RGBA, gl.FLOAT, this.osBuf);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NOS * 3, MAXR+NOMS.length*ASSISES, 0, gl.RGBA, gl.FLOAT, this.osBuf);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindTexture(gl.TEXTURE_2D, null);
@@ -343,7 +409,23 @@ export class Pietons3d {
   }
 
   async load(base = 'persos/') {
-    await Promise.all(NOMS.map((nom, i) => this.charger(base, nom, i)));
+    // Espacer les décodages des huit textures sur téléphone.
+    const workers = this.compact ? 3 : NOMS.length;
+    await Promise.all(Array.from({length: workers}, async (_, first) => {
+      for (let i = first; i < NOMS.length; i += workers) await this.charger(base, NOMS[i], i);
+    }));
+    const gl=this.gl;
+    for(let i=0;i<NOMS.length;i++){
+      if(!this.types[i]?.sq)continue;
+      for(let j=0;j<ASSISES;j++){
+        const off=(MAXR+i*ASSISES+j)*NOS*12;
+        assise(this.types[i].sq,j,this.osBuf.subarray(off,off+NOS*12));
+      }
+    }
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D,this.osTex);
+    gl.texSubImage2D(gl.TEXTURE_2D,0,0,MAXR,NOS*3,NOMS.length*ASSISES,gl.RGBA,gl.FLOAT,this.osBuf,MAXR*NOS*12);
+    gl.activeTexture(gl.TEXTURE0);
     this.pret = this.types.filter(Boolean).length === NOMS.length;
     return this;
   }
@@ -356,10 +438,15 @@ export class Pietons3d {
     const nV = dv.getUint32(4, true), nT = dv.getUint32(8, true), nP = dv.getUint32(12, true);
     const lo = new Float32Array(buf.slice(20, 32)), hi = new Float32Array(buf.slice(32, 44));
     let o = 44;
-    const pos = new Uint16Array(buf.slice(o, o + (nP + 1) * nV * 6)); o += (nP + 1) * nV * 6;
-    const nrm = new Int8Array(buf.slice(o, o + nV * 3)); o += nV * 3 + ((4 - (nV * 3) % 4) % 4);
-    const uv = new Uint16Array(buf.slice(o, o + nV * 4)); o += nV * 4;
-    const idx = new Uint16Array(buf.slice(o, o + nT * 6));
+    // Le plus grand personnage a 4 411 sommets, au-delà de la largeur
+    // maximale de certaines textures. Une seule bande de 1 024 colonnes
+    // contient toutes les poses, avec au plus une ligne incomplète.
+    const rows = Math.ceil((nP + 1) * nV / 1024);
+    const pos = new Uint16Array(rows * 1024 * 3);
+    pos.set(new Uint16Array(buf, o, (nP + 1) * nV * 3)); o += (nP + 1) * nV * 6;
+    const nrm = new Int8Array(buf, o, nV * 3); o += nV * 3 + ((4 - (nV * 3) % 4) % 4);
+    const uv = new Uint16Array(buf, o, nV * 2); o += nV * 4;
+    const idx = new Uint16Array(buf, o, nT * 3);
     // >>> MANNEQUIN bloc ajouté par cuire_mannequin.py : articulations de chaque pose, rayons du corps, os et poids de chaque sommet
     o += nT * 6 + ((4 - (nT * 6) % 4) % 4);
     let sq = null, osV = null, poidsV = null;
@@ -367,24 +454,31 @@ export class Pietons3d {
       const nA = dv.getUint32(o, true), nR = dv.getUint32(o + 4, true); o += 8;
       const poses = new Float32Array(buf.slice(o, o + (nP + 1) * nA * 12)); o += (nP + 1) * nA * 12;
       const R = new Float32Array(buf.slice(o, o + nR * 4)); o += nR * 4;
-      osV = new Uint8Array(buf.slice(o, o + nV * 4)); o += nV * 4;
-      poidsV = new Uint8Array(buf.slice(o, o + nV * 4));
+      osV = new Uint8Array(buf, o, nV * 4); o += nV * 4;
+      poidsV = new Uint8Array(buf, o, nV * 4);
       if (nA === 16 && nR >= 18) sq = { J: poses.slice(nP * 48, nP * 48 + 48), R, poses, nP };
     }
     // <<< MANNEQUIN
     const vat = gl.createTexture();
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, vat);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16UI, nV, nP + 1, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, pos);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16UI, 1024, rows, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, pos);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
     const tex = gl.createTexture();
     const img = new Image();
     await new Promise((ok, ko) => { img.onload = ok; img.onerror = () => ko(new Error('texture du passant ' + nom)); img.src = base + nom + '.jpg'; });
+    let bitmap;
+    if (this.compact && typeof createImageBitmap === 'function' && img.naturalWidth > 512) {
+      try {
+        bitmap = await createImageBitmap(img, { resizeWidth: 512, resizeHeight: 512, resizeQuality: 'high' });
+      } catch { /* API partielle sur certains appareils. L'image d'origine reste valable. */ }
+    }
+    gl.activeTexture(gl.TEXTURE6);
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap || img);
+    bitmap?.close();
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.bindTexture(gl.TEXTURE_2D, null);
@@ -409,13 +503,14 @@ export class Pietons3d {
     }
     // <<< MANNEQUIN
     gl.bindVertexArray(null);
-    this.types[i] = { nom, va, ib, inst, n: 0, vat, tex, lo, hi, nP, nIdx: nT * 3 };
+    this.types[i] = { nom, va, ib, inst, n: 0, vat, tex, lo, hi, nP, nV, nIdx: nT * 3 };
     /* >>> MANNEQUIN */ this.types[i].sq = sq; /* <<< MANNEQUIN */
   }
 
-  // Range les passants proches (et ceux qui volent) par personnage. cam : position de la caméra dans l'espace du rendu.
-  update(world, time, cam) {
+  // Range les passants proches (et ceux qui volent) par personnage.
+  update(world, time, view) {
     if (!this.pret) return;
+    const cam = view.pos;
     for (const t of this.types) t.n = 0;
     const a = this._a || (this._a = {}), ox = world.origin.x, oz = world.origin.z;
     const pose = (perso, s, d, y, th, h, phase, rot, axe) => {
@@ -424,14 +519,26 @@ export class Pietons3d {
       world.road.at(s, a);
       const x = a.x + Math.cos(a.th) * d - ox, z = a.z - Math.sin(a.th) * d - oz;
       if (Math.hypot(x - cam[0], z - cam[2]) > PORTEE) return;
+      // Les pantins gardent toujours leur mise à jour des os et leur ombre.
+      if (phase !== -2 && !visible(view, x, y + h * 0.5, z, 2 * h)) return;
       const i = t.n++ * 8, I = t.inst;
       I[i] = x; I[i + 1] = y; I[i + 2] = z; I[i + 3] = a.th + th; I[i + 4] = h; I[i + 5] = phase; I[i + 6] = rot; I[i + 7] = axe;
       /* >>> MANNEQUIN */ return true; /* <<< MANNEQUIN */
     };
     for (const e of world.pietons) {
-      if (e.plat) continue;
+      if(e.assis && this.types[e.perso].sq){
+        const direction=e.assis<0?Math.PI:0;
+        const choix=ASSIS_PAR_TYPE[e.perso];
+        const ligne=MAXR+e.perso*ASSISES+choix[Math.floor(e.seed*choix.length)%choix.length];
+        pose(e.perso,e.s,e.d,e.y,direction,ASSIS_H,-3,ligne,e.seed);
+        continue;
+      }
       const s = e.s + e.vel * (time - e.t0);
-      pose(e.perso, s, e.d, e.y, e.vel < 0 ? Math.PI : 0, e.h, e.vel === 0 ? -1 : (e.seed * 7 + time * Math.abs(e.vel) / (0.80 * e.h)) % 1, 0, 0);
+      // Sur le sable certains regardent la mer, d'autres leur voisin de profil.
+      const repos=MONDE.id==='cote' && !e.vel && e.d>23;
+      const azimut=repos ? (Math.abs(e.d-25.1)<.02 ? 1.49+(e.seed-.5)*1.43 :
+        .5+2.37*e.seed+.18*Math.sin(time*.49+e.seed*13)) : (e.vel<0 ? Math.PI : 0);
+      pose(e.perso,s,e.d,e.y,azimut,e.h,e.vel===0?-1:(e.seed*7+time*Math.abs(e.vel)/(.80*e.h))%1,0,e.seed);
     }
     // >>> MANNEQUIN les pantins : world.js y prend le squelette de chaque personnage ; chacun reçoit une ligne de matrices d'os
     if (!world.squelettes && this.types.every(t => t.sq)) world.squelettes = this.types.map(t => t.sq);
@@ -511,7 +618,7 @@ export class Pietons3d {
       if (!t.n) continue;
       gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, t.vat);
       gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, t.tex);
-      pr.set('uLo', t.lo); pr.set('uHi', t.hi); pr.set('uPoses', t.nP);
+      pr.set('uLo', t.lo); pr.set('uHi', t.hi); pr.set('uPoses', t.nP); pr.set('uVertexCount', t.nV);
       gl.bindVertexArray(t.va);
       gl.drawElementsInstanced(gl.TRIANGLES, t.nIdx, gl.UNSIGNED_SHORT, 0, t.n);
     }

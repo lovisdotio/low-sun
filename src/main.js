@@ -1,6 +1,7 @@
+import { Wake } from './wake.js';
 // Low Sun : boucle de jeu, rendu, commandes.
 import { Stunts, dashboard } from './pilotage.js';
-import { Program, makeTexture, makeTarget, freeTarget, perspective, viewFromBasis, mul4, v3 } from './glx.js';
+import { Program, beginPrograms, finishPrograms, makeTexture, makeTarget, freeTarget, perspective, viewFromBasis, mul4, v3 } from './glx.js';
 import { STRIP_VS, ROAD_FS, RIGHT_FS, LEFT_FS, OCEAN_VS, OCEAN_FS, SKY_VS, SKY_FS } from './sh_world.js';
 import { BOX_VS, BOX_FS, PALM_VS, PALM_FS, PEOPLE_VS, PEOPLE_FS, CARD_VS, CARD_FS, BIRD_VS, BIRD_FS } from './sh_objects.js';
 import { CAR_VS, CAR_FS } from './sh_car.js';
@@ -10,9 +11,11 @@ import { ENGINS, NUM, echelle, gabarit, GAB_ECH } from './engins.js';      // DE
 import { cagePose } from './cage.js';      // CAGE engins
 import { GX } from './sh_mondes.js';
 // <<< ENGINS
-import { FS_VS, DOWN_FS, UP_FS, COMPOSITE_FS, FINAL_FS, AO_FS } from './sh_post.js';      // RÉALISME AO_FS
+import { FS_VS, DOWN_FS, COMPOSITE_FS, FINAL_FS, AO_FS } from './sh_post.js';      // RÉALISME AO_FS
+import { rearLights } from './bodywork.js';
 import { World, CAR_PAINTS, mulberry32, JCT } from './world.js';
 import { boxMesh, cubeMesh, palmMesh } from './meshes.js';
+import { visible, visibleTrees, reflectedBoxes, REFLECTION_MARGIN } from './visibility.js';
 import { Sound } from './audio.js';
 // >>> MAILLAGE
 import { CarMesh } from './carmesh.js';
@@ -30,6 +33,8 @@ import { Pietons3d, PORTEE } from './pietons3d.js';
 import { Crash } from './crash.js';
 // <<< CRASH
 // >>> CASSE rouler partout, tout casser
+import { Sunlight } from './sunlight.js';
+import { Scenery } from './scenery.js';
 import { Casse } from './casse.js';
 // <<< CASSE
 // >>> MONDES choix du monde (?monde=, touche N, bouton Vue de la manette, bouton à l'écran)
@@ -45,6 +50,10 @@ if (Q.get('hud') === '0') document.documentElement.classList.add('no-hud');
 const num = (k, d) => (Q.has(k) && !Number.isNaN(parseFloat(Q.get(k))) ? parseFloat(Q.get(k)) : d);
 const CAP = Q.has('cap');
 const TAKE = CAP && Q.get('filmTake') === '1';
+const isTouch = matchMedia('(pointer: coarse)').matches;
+const QUAL = Q.get('q') === 'low' ? 0 : Q.get('q') === 'high' ? 1 : (isTouch ? 0 : 1);
+const AO_ON = QUAL > 0 && num('ao', 1) > 0;
+window.__qual = QUAL;
 const autoDrive = !Q.has('bot') && !Q.has('crashbot') && (!Q.has('mode') || (Q.get('mode') === 'crash' && Q.get('demo') === '1'))
   && (Q.get('demo') === '1' || (!CAP && !Q.has('demo') && !Q.has('orbit')));
 const canvas = document.getElementById('c');
@@ -52,8 +61,16 @@ const hint = document.getElementById('hint');
 const errBox = document.getElementById('err');
 const fail = (msg) => { errBox.textContent = msg; errBox.style.display = 'block'; console.error(msg); };
 
+errBox.dataset.stage = 'WebGL 2';
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: CAP });
 if (!gl) { fail('WebGL 2 is unavailable. Please enable hardware acceleration.'); throw new Error('no webgl2'); }
+let lost = false;
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  lost = true;
+  window.game?.sound.suspend();
+});
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 
 let LDR = Q.has('ldr') || !(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
 const hdrFmt = () => (LDR
@@ -61,10 +78,18 @@ const hdrFmt = () => (LDR
   : { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT });
 if (!LDR) { const t = makeTarget(gl, 4, 4, hdrFmt(), true); if (!t.ok) LDR = true; freeTarget(gl, t); }
 const ldrFmt = { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE };
+beginPrograms(gl);
+// Envoyer d'abord les deux programmes les plus lourds pendant la création du monde.
+const P = {};
+P.car = new Program(gl, CAR_VS, CAR_FS, 'voiture');
+P.engin = new Program(gl, CAR_VS, ENGIN_FS, 'engin');
 
 // --- monde et textures de données ---
+errBox.dataset.stage = 'World and controls';
 const world = new World();
-world.p.s = num('s0', autoDrive && MONDE.id === 'cote' ? 550 : 40);
+// Sur la côte, le départ de la démo cadre les deux voitures dans le
+// premier plan au ras du sol, avec l'approche à vitesse normale.
+world.p.s = num('s0', autoDrive && MONDE.id === 'cote' ? 558 : 40);
 world.p.d = num('d0', 1.95);
 world.cruise = num('cruise', 21);
 world.p.v = world.cruise;
@@ -88,9 +113,12 @@ sound.onSub = (texte, duree) => {
 score.onEvent = (e) => { if (e) sound.say(e, e !== 'choc_leger'); };
 // >>> POINTS fin de partie : on repart de zéro ailleurs sur la carte (le fondu au noir cache le saut) ; classement avec L ou en touchant le score
 score.onFin = () => {
+  if (world.scenario) return;
   const k = 1 + Math.floor(Math.random() * 14), ou = [-640, -330, 130, 470][Math.floor(Math.random() * 4)];
-  world.p.s = k * JCT + ou; world.p.d = Math.random() < 0.5 ? 1.95 : 5.45;
+  const s = k * JCT + ou;
+  world.p.s = s < 40 ? s + JCT : s; world.p.d = Math.random() < 0.5 ? 1.95 : 5.45;
   if (crash.pb) { crash.pb.s = world.p.s; crash.pb.d = world.p.d; }
+  world.restartTraffic();
   cam.d = world.p.d;
 };
 {
@@ -137,13 +165,32 @@ if (radioBtn) {
   var noiseTex = makeTexture(gl, 256, 256, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, wrap: gl.REPEAT, data: nd, mips: true });
   var palmTex = makeTexture(gl, 1024, 2, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, data: world.palmTable });
 }
+// Deux cartes partagées, avec un pixel neutre si le transfert est
+// interrompu. Le matériau est utilisable avant la fin du téléchargement.
+function surfaceMap(file, size, unit) {
+  const fmt={internal:gl.RGBA8,format:gl.RGBA,type:gl.UNSIGNED_BYTE,wrap:gl.REPEAT};
+  const map={texture:makeTexture(gl,1,1,{...fmt,data:new Uint8Array([128,128,128,128])})};
+  map.ready=fetch('decor/'+file).then(async response=>{
+    if(!response.ok) throw Error('Carte indisponible '+file);
+    const data=new Uint8Array(await response.arrayBuffer());
+    if(data.length!==size*size*4) throw Error('Carte incomplète '+file);
+    if(lost)return;
+    gl.activeTexture(gl.TEXTURE0+unit);
+    const fallback=map.texture;
+    map.texture=makeTexture(gl,size,size,{...fmt,data,mips:true});
+    gl.deleteTexture(fallback);
+    gl.activeTexture(gl.TEXTURE0);
+  }).catch(e=>console.warn(e.message));
+  return map;
+}
+const grain=surfaceMap('grain.bin',512,8);
+const relief=surfaceMap('relief.bin',384,9);
 // >>> CASSE
 const casse = new Casse({ gl, world, crash, score, sound, palmTex });
 // <<< CASSE
 
 // --- programmes ---
-const P = {};
-try {
+{
   P.road = new Program(gl, STRIP_VS, ROAD_FS, 'route');
   P.right = new Program(gl, STRIP_VS, RIGHT_FS, 'plage');
   P.left = new Program(gl, STRIP_VS, LEFT_FS, 'ville');
@@ -153,15 +200,22 @@ try {
   P.palm = new Program(gl, PALM_VS, PALM_FS, 'palmiers');
   P.people = new Program(gl, PEOPLE_VS, PEOPLE_FS, 'passants');
   P.card = new Program(gl, CARD_VS, CARD_FS, 'ombres');
-  P.bird = new Program(gl, BIRD_VS, BIRD_FS, 'mouettes');
-  P.car = new Program(gl, CAR_VS, CAR_FS, 'voiture');
-  P.engin = new Program(gl, CAR_VS, ENGIN_FS, 'engin');      // ENGINS
+  if (!MONDE.nuit && MONDE.oiseaux !== 0) P.bird = new Program(gl, BIRD_VS, BIRD_FS, 'mouettes');
   P.down = new Program(gl, FS_VS, DOWN_FS, 'halo-reduction');
-  P.up = new Program(gl, FS_VS, UP_FS, 'halo-agrandissement');
   P.comp = new Program(gl, FS_VS, COMPOSITE_FS, 'composition');
   P.final = new Program(gl, FS_VS, FINAL_FS, 'final');
-  P.ao = new Program(gl, FS_VS, AO_FS, 'occlusion');      // RÉALISME
-} catch (e) { fail(String(e.message || e)); throw e; }
+  if (AO_ON) P.ao = new Program(gl, FS_VS, AO_FS, 'occlusion');
+}
+// Le téléchargement des maillages et le travail du pilote graphique se chevauchent.
+const wake = new Wake(gl, QUAL);
+const scenery = new Scenery(gl,isTouch);
+const sunlight=new Sunlight(gl,isTouch);
+casse.scenery = scenery;
+const sceneryReady = scenery.load().catch(e=>console.warn(e.message));
+const heroMesh = new CarMesh(gl, isTouch ? 512 : 1024);
+const meshReady = Q.get('mesh') === '0' ? null : heroMesh.load('car/coupe.glb').then(() => { window.__mesh = heroMesh.tris; }).catch(e => console.warn(String(e)));
+const pietons = new Pietons3d(gl, isTouch && !QUAL && !CAP);
+const peopleReady = Q.get('pietons') === '0' ? null : pietons.load().catch(e => console.warn(String(e)));
 
 // --- géométrie ---
 const F = Float32Array.BYTES_PER_ELEMENT;
@@ -174,47 +228,76 @@ const attr = (loc, size, stride, off, div = 0) => {
 const staticBuf = (target, data) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
 const dynBuf = (bytes) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW); return b; };
 
+// Le sol physique commence seulement 96 m derrière le joueur. Lorsque la
+// caméra se retourne, une bande à résolution décroissante ferme l'horizon.
+// Aucune case de trafic, de mobilier ou de collision supplémentaire.
+const historyRows = isTouch ? 18 : 30;
 const strips = {};
 for (const [name, arr, k] of [['road', world.roadV, 2], ['right', world.rightV, world.rightK], ['left', world.leftV, world.leftK]]) {
-  const idx = World.stripIndices(world.ROWS, k);
+  const prefix=historyRows*k*6, full=new Float32Array(arr.length+prefix);
+  const idx = World.stripIndices(world.ROWS+historyRows, k);
   let vb;
   const va = mkVao(() => {
-    vb = dynBuf(arr.byteLength);
+    vb = dynBuf(full.byteLength);
     attr(0, 3, 6 * F, 0); attr(1, 3, 6 * F, 3 * F);
     staticBuf(gl.ELEMENT_ARRAY_BUFFER, idx);
   });
-  strips[name] = { va, vb, arr, n: idx.length };
+  strips[name] = { va, vb, arr, prefix, k, full, n: idx.length };
+}
+// La vue auxiliaire reçoit uniquement les sommets du prolongement.
+// rangee réutilise le profil de la montagne, y compris la gorge du pont.
+const rearView = {
+  road:world.road, _a:{}, rightK:world.rightK, leftK:world.leftK,
+  roadV:strips.road.full,rightV:strips.right.full,leftV:strips.left.full
+};
+const groundKeys=['road','right','left'];
+function uploadGround(){
+  const {origin,sStart}=world;
+  for(let r=0;r<historyRows;r++){
+    const a=(historyRows-r)/historyRows;
+    const s=sStart-(112*a+702*a*a*a);
+    if(MONDE.id==='canyon'){
+      world.rangee.call(rearView,r,s,origin.x,origin.z);
+      continue;
+    }
+    // Sur le littoral le profil de la chaussée reste identique.
+    const p=world.road.at(s,rearView._a), sn=Math.sin(p.th), cs=Math.cos(p.th);
+    for(const name of groundKeys){
+      const {arr,full,k}=strips[name];
+      for(let j=0;j<k;j++){
+        const t=j*6, i=r*k*6+t, d=arr[t+4];
+        const limit=p.k*d>.85?.85/p.k:d;
+        full[i]=p.x-origin.x+cs*limit; full[i+1]=arr[t+1]; full[i+2]=p.z-origin.z-sn*limit;
+        full[i+3]=s; full[i+4]=d; full[i+5]=p.th;
+      }
+    }
+  }
+  for(const name of groundKeys){
+    const {vb,full,arr,prefix}=strips[name];
+    full.set(arr,prefix);
+    put(vb,full);
+  }
 }
 const inst = {};
 {
   const m = boxMesh();
-  let ib;
-  const va = mkVao(() => {
-    staticBuf(gl.ARRAY_BUFFER, m.v);
-    attr(0, 3, 6 * F, 0); attr(1, 3, 6 * F, 3 * F);
-    ib = dynBuf(world.boxes.byteLength);
-    for (let i = 0; i < 4; i++) attr(2 + i, 4, 16 * F, i * 4 * F, 1);
-    staticBuf(gl.ELEMENT_ARRAY_BUFFER, m.idx);
-  });
-  inst.box = { va, ib, n: m.idx.length };
-  let ib2;
-  const va2 = mkVao(() => {
-    staticBuf(gl.ARRAY_BUFFER, m.v);
-    attr(0, 3, 6 * F, 0); attr(1, 3, 6 * F, 3 * F);
-    ib2 = dynBuf(900 * 16 * F);
-    for (let i = 0; i < 4; i++) attr(2 + i, 4, 16 * F, i * 4 * F, 1);
-    staticBuf(gl.ELEMENT_ARRAY_BUFFER, m.idx);
-  });
-  inst.carbox = { va: va2, ib: ib2, n: m.idx.length };
-  let ib3;
-  const va3 = mkVao(() => {
-    staticBuf(gl.ARRAY_BUFFER, m.v);
-    attr(0, 3, 6 * F, 0); attr(1, 3, 6 * F, 3 * F);
-    ib3 = dynBuf(900 * 16 * F);
-    for (let i = 0; i < 4; i++) attr(2 + i, 4, 16 * F, i * 4 * F, 1);
-    staticBuf(gl.ELEMENT_ARRAY_BUFFER, m.idx);
-  });
-  inst.carboxAll = { va: va3, ib: ib3, n: m.idx.length };
+  const vertex = staticBuf(gl.ARRAY_BUFFER, m.v);
+  const index = staticBuf(gl.ELEMENT_ARRAY_BUFFER, m.idx);
+  const boxes = () => {
+    let ib;
+    const va = mkVao(() => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertex);
+      attr(0, 3, 6 * F, 0); attr(1, 3, 6 * F, 3 * F);
+      ib = dynBuf(16 * F);
+      for (let i = 0; i < 4; i++) attr(2 + i, 4, 16 * F, i * 4 * F, 1);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
+    });
+    return { va, ib, n: m.idx.length };
+  };
+  inst.box = boxes();
+  inst.carbox = boxes();
+  inst.carboxAll = boxes();
+  inst.reflection = Array.from({ length: 6 }, boxes);
 }
 {
   const m = palmMesh();
@@ -226,7 +309,7 @@ const inst = {};
     attr(4, 4, 8 * F, 0, 1); attr(5, 4, 8 * F, 4 * F, 1);
     staticBuf(gl.ELEMENT_ARRAY_BUFFER, m.idx);
   });
-  inst.palm = { va, ib, n: m.idx.length };
+  inst.palm = { va, ib, n: m.idx.length, trunk: m.nTronc };
 }
 {
   let ib;
@@ -255,12 +338,31 @@ const oceanVao = mkVao(() => { staticBuf(gl.ARRAY_BUFFER, new Float32Array([-1, 
 const emptyVao = gl.createVertexArray();
 
 // On redéclare chaque tampon au lieu de l'écraser : le GPU n'a pas à attendre l'image en cours.
-const put = (buf, arr, n) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, n === undefined ? arr : arr.subarray(0, Math.max(n, 8)), gl.DYNAMIC_DRAW); };
+const put = (buf, arr, n) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW, 0, n === undefined ? arr.length : Math.max(n, 8)); };
+const treeScratch = new Float32Array(world.palms.length);
+const boxScratch = new Float32Array(world.boxes.length);
+let sceneryVersion = 0;
+function uploadBoxes() {
+  const data = scenery.rebuild(world, casse);
+  inst.box.count = scenery.ready ? scenery.n : world.nBoxes;
+  put(inst.box.ib, data, inst.box.count * 16);
+  sceneryVersion++;
+}
+function reflectionBoxes(face) {
+  const group = inst.reflection[face], p = ENV.pos;
+  if (group.version !== sceneryVersion || Math.abs(p[0]-group.x) > REFLECTION_MARGIN ||
+      Math.abs(p[1]-group.y) > REFLECTION_MARGIN || Math.abs(p[2]-group.z) > REFLECTION_MARGIN) {
+    group.version = sceneryVersion;
+    group.x = p[0]; group.y = p[1]; group.z = p[2];
+    group.count = reflectedBoxes(face, p, world.boxes, world.nBoxes, boxScratch);
+    if (group.count) put(group.ib, boxScratch, group.count * 16);
+  }
+  return group;
+}
 function uploadWorld(quoi = 'tout') {
   if (quoi === 'tout') {
-    for (const k of ['road', 'right', 'left']) put(strips[k].vb, strips[k].arr);
-    put(inst.box.ib, world.boxes, world.nBoxes * 16);
-    put(inst.palm.ib, world.palms, world.nPalms * 8);
+    uploadGround();
+    uploadBoxes();
   }
   put(inst.people.ib, world.people, world.nPeople * 8);
   put(inst.card.ib, world.cards, world.nCards * 8);
@@ -269,36 +371,76 @@ function uploadWorld(quoi = 'tout') {
 // --- cibles de rendu et résolution ---
 const SCALES = [1, 0.85, 0.72, 0.6, 0.5];
 const fixedScale = num('scale', 0);
-const isTouch = matchMedia('(pointer: coarse)').matches;
 const stunt = new Stunts(score);
 const showDash = dashboard(Q.get('hud') !== '0', isTouch);
-let scaleIdx = isTouch ? 2 : 1;
-const T = { scene: null, ldr: null, down: [], up: [] };
-const NB = 5;
-function allocTargets() {
-  freeTarget(gl, T.scene); freeTarget(gl, T.ldr);
-  T.down.forEach(t => freeTarget(gl, t)); T.up.forEach(t => freeTarget(gl, t));
+// Même finesse de départ sur téléphone et sur ordinateur. La résolution
+// reste ajustable si plusieurs images consécutives sont trop coûteuses.
+let scaleIdx = 1;
+const T = { scene: null, ldr: null, down: [] };
+// Les quatre niveaux sont lus directement par la composition, sans pyramide montante.
+const NB = 4;
+function allocTargets(retry = false) {
   const sc = fixedScale > 0 ? fixedScale : SCALES[scaleIdx];
   const w = Math.max(64, Math.round(canvas.width * sc / 2) * 2), h = Math.max(64, Math.round(canvas.height * sc / 2) * 2);
+  if (!retry && T.scene?.w === w && T.scene.h === h) return;
+  freeTarget(gl, T.scene); freeTarget(gl, T.ldr);
+  T.down.forEach(t => freeTarget(gl, t));
+  freeTarget(gl, T.ao);
   T.scene = makeTarget(gl, w, h, hdrFmt(), 'tex');      // PROFONDEUR : la profondeur est lue par le flou de mise au point
   T.ldr = makeTarget(gl, w, h, ldrFmt);
-  freeTarget(gl, T.ao); T.ao = makeTarget(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), ldrFmt);      // RÉALISME occlusion à mi-résolution
-  T.down = []; T.up = [];
+  if (AO_ON) T.ao = makeTarget(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), ldrFmt);
+  T.down = [];
   let bw = w, bh = h;
   for (let i = 0; i < NB; i++) {
     bw = Math.max(4, bw >> 1); bh = Math.max(4, bh >> 1);
     T.down.push(makeTarget(gl, bw, bh, hdrFmt()));
-    if (i < NB - 1) T.up.push(makeTarget(gl, bw, bh, hdrFmt()));
+  }
+  if (!T.scene.ok || !T.ldr.ok || (AO_ON && !T.ao.ok) || T.down.some(t => !t.ok)) {
+    if (gl.isContextLost()) return;
+    // Le test HDR 4 × 4 peut réussir sans que le tampon pleine taille tienne.
+    if (!LDR && !ENV.tex) { LDR = true; return allocTargets(true); }
+    if (!CAP && !fixedScale && scaleIdx < SCALES.length - 1) {
+      scaleIdx++;
+      return allocTargets(true);
+    }
+    throw new Error('Could not allocate the WebGL render targets');
   }
 }
+// Les barres du navigateur et les changements d'orientation peuvent produire
+// des dizaines de tailles transitoires. Un seul jeu de cibles à la fin.
+let viewportDirty = true, resizeTimer, lastDpr = 0;
+function viewportChanged() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { viewportDirty = true; }, 100);
+}
+if (!CAP) {
+  addEventListener('resize', viewportChanged);
+  window.visualViewport?.addEventListener('resize', viewportChanged);
+}
+let cssWidth = 1, landscape;
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, num('dpr', 2));
-  let w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (!CAP && !viewportDirty && lastDpr === dpr) return;
+  viewportDirty = false;
+  lastDpr = dpr;
+  cssWidth = canvas.clientWidth;
+  const cssHeight = canvas.clientHeight;
+  const horizontal = cssWidth > cssHeight;
+  if (isTouch && landscape !== undefined && horizontal !== landscape) {
+    // Le doigt reste posé pour accélérer. Le prochain mouvement est exprimé
+    // dans l’autre repère, sans provoquer un coup de volant à la rotation.
+    for (const p of pointers.values()) { p.x0 = p.x; p.reanchor = true; }
+    tilt.on = false;
+  }
+  landscape = horizontal;
+  let w = Math.round(cssWidth * dpr), h = Math.round(cssHeight * dpr);
   const m = Math.max(w, h), cap = (isTouch && !CAP && !fixedScale) ? 1512 : 1920;
   if (m > cap) { w = Math.round(w * cap / m); h = Math.round(h * cap / m); }
   if (TAKE) { w = 1920; h = 1080; }
   w = Math.max(2, w); h = Math.max(2, h);
-  if (canvas.width !== w || canvas.height !== h || !T.scene) { canvas.width = w; canvas.height = h; allocTargets(); }
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  allocTargets();
 }
 
 // --- commandes ---
@@ -334,7 +476,12 @@ canvas.addEventListener('pointerdown', e => {
   pointers.set(e.pointerId, { x0: e.clientX, x: e.clientX });
   gesture(); e.preventDefault();
 });
-canvas.addEventListener('pointermove', e => { const p = pointers.get(e.pointerId); if (p) p.x = e.clientX; });
+canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  if (p.reanchor) { p.x0 = e.clientX; p.reanchor = false; }
+  p.x = e.clientX;
+});
 const pUp = e => { pointers.delete(e.pointerId); };
 canvas.addEventListener('pointerup', e => { pUp(e); askTilt(); });
 canvas.addEventListener('pointercancel', pUp);
@@ -360,7 +507,11 @@ addEventListener('keydown', e => {
 for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, () => sound.start(), { capture: true, passive: true });
 // <<< MUSIQUE
 addEventListener('keyup', e => keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key));
-addEventListener('blur', () => { keys.clear(); pointers.clear(); });
+function clearControls() {
+  keys.clear(); pointers.clear();
+  tilt.raw = 0; tilt.on = false;
+}
+addEventListener('blur', clearControls);
 
 // >>> COMPLET passer la fin d'un accident : Entrée, A ou un toucher (nouvel appui seulement)
 const skipEl = document.createElement('div');
@@ -375,7 +526,15 @@ const pad = { on: false, steer: 0, gas: 0, brake: 0, prev: [], sw: false, hintSe
 
 const PAD_HINT = 'LS steer · RT gas · LT brake · X radio · Y top 100 · LB profile · View worlds';      // MONDES : View ; PARTIE : LB
 function pollPad() {
-  const list = navigator.getGamepads ? navigator.getGamepads() : [];
+  if (pad.blocked) return;
+  let list;
+  try { list = navigator.getGamepads?.(); }
+  catch {
+    // Une vue intégrée peut refuser l'accès aux manettes.
+    pad.on = false; pad.steer = pad.gas = pad.brake = 0;
+    pad.blocked = true;
+    return;
+  }
   let g = null;
   for (const x of list || []) if (x && x.connected !== false) { g = x; break; }
   if (!g) { pad.on = false; pad.steer = pad.gas = pad.brake = 0; return; }
@@ -434,7 +593,7 @@ function demoStop() {
   demo.on = false; demoBox.classList.remove('on');
   // reprise propre : plus d'épave, voiture sur la route, temps normal, vitesse raisonnable
   if (crash.playerDyn || crash.fadePhase || crash.bodies.length) crash.clearAll();
-  crash.ts = 1; crash.slowHold = 0;
+  crash.tempsNormal();
   if (demo.phase === 'crash') {
     world.p.v = world.cruise;
     cam.d = world.p.d; cam.heading = world.road.at(world.p.s, tA).th;
@@ -446,7 +605,7 @@ function demoStop() {
 // Nouvelle course (bouton Start/Menu de la manette) : voiture, score et circulation remis à neuf, ailleurs sur le boulevard
 function newRace() {
   /* >>> NIVEAUX Start : on recommence le niveau */ if (niveau.on) { niveau.aller(niveau.k); return; } /* <<< NIVEAUX */
-  crash.clearAll(); crash.ts = 1; crash.slowHold = 0; crash.fade = 0; crash.fadePhase = 0;
+  crash.clearAll();
   demoScoreReset(); score.demo = demo.on;
   const f = document.getElementById('fin'); if (f) f.classList.remove('on');
   if (score.onFin) score.onFin(0, 0);
@@ -528,7 +687,7 @@ function readInput(dt) {
     st += Math.max(-1, Math.min(1, t));
   } else if (pointers.size) {
     const first = pointers.values().next().value;
-    st += Math.max(-1, Math.min(1, (first.x - first.x0) / Math.max(60, canvas.clientWidth * 0.13)));
+    st += Math.max(-1, Math.min(1, (first.x - first.x0) / Math.max(60, cssWidth * 0.13)));
   }
   input.steer = Math.max(-1, Math.min(1, st));
   const kb = keys.has('ArrowDown') || keys.has('s') || keys.has(' ');
@@ -610,6 +769,10 @@ function updateCamera(dt) {
   tanY *= num('fov', 1) * (1 + 0.20 * k * k + 0.035 * (cam.kick || 0));
   // >>> CRASH
   tanY *= crash.fovK;
+  // Récupérer du champ latéral en portrait au changement de plan.
+  // Facteur constant pendant le choc, aucune animation de focale ajoutée.
+  if (crash.cam.on && aspect < .84)
+    tanY *= 1 + .38 * Math.min(1, (.84-aspect)/.38);
   // <<< CRASH
   cam.tanY = tanY; cam.tanX = tanY * aspect;
   perspective(proj, 2 * Math.atan(tanY), aspect, 0.4, 26000);
@@ -622,12 +785,6 @@ function project(x, y, z) {
 }
 
 // >>> MAILLAGE voiture du joueur en vrai maillage ; tant qu'il n'est pas chargé (ou avec ?mesh=0), la voiture tracée au rayon reste
-const heroMesh = new CarMesh(gl, isTouch ? 512 : 1024);
-const meshReady = Q.get('mesh') === '0' ? null : heroMesh.load('car/coupe.glb').then(() => { window.__mesh = heroMesh.tris; }).catch(e => console.warn(String(e)));
-// >>> PIETONS passants en volume près de la caméra ; sans leurs fichiers (ou avec ?pietons=0), les silhouettes plates restent partout
-const pietons = new Pietons3d(gl);
-const peopleReady = Q.get('pietons') === '0' ? null : pietons.load().catch(e => console.warn(String(e)));
-// <<< PIETONS
 const MESH_CULL = { front: gl.FRONT, back: gl.BACK }[Q.get('mcull')] || 0;
 let heros = null;
 const wreckInverse = new Float32Array(9);
@@ -672,6 +829,7 @@ function carMatrix(heading, roll, pitch, out) {
 // --- rendu ---
 let time = 0;
 const carsA = new Float32Array(32), carsB = new Float32Array(32);
+const trafficLights = QUAL && (MONDE.id==='neon'||MONDE.id==='port') ? new Float32Array(12) : null;
 const carRot = new Float32Array(9);
 const drawList = [];
 const parked = [];
@@ -761,40 +919,58 @@ function boitesVoiture(arr, n0, c, b, H) {
 // <<< DEMAIN-VOITURES
 const CULL = Q.get('cull') === 'back' ? gl.BACK : gl.FRONT;
 const P_EXPOSURE = num('exp', MONDE.id === 'cote' ? 0.385 : 0.36 * (MONDE.expo || 1)), P_BLOOM = num('bloom', 0.075 * (MONDE.bloom || 1));      // MONDES + RÉALISME (côte : 0.385 ; autres : base 0.36 × expo du monde)
-// >>> RÉALISME niveau de qualité : ?q=low (téléphone, par défaut sur écran tactile) ou ?q=high (ordinateur, par défaut)
-const QUAL = Q.get('q') === 'low' ? 0 : Q.get('q') === 'high' ? 1 : (isTouch ? 0 : 1);
-window.__qual = QUAL;
-// <<< RÉALISME
 
 const strike = new Float32Array(4), tail = new Float32Array(2);
+// L'éclair se réfléchit brièvement sur l'asphalte. Mesurer sa rémanence
+// sur l'horloge de la simulation pour rester cohérent dans le ralenti.
+let glintX=0,glintY=0,glintZ=0,glintStart=-1,glintPower=0;
 function gatherLights(ox, oz) {
   let max = 0;
-  strike[3] = 0;
+  const age=(time-glintStart)/.218;
+  if(crash.playerDyn && age>=0 && age<1){
+    strike[0]=glintX-ox;strike[1]=glintY;strike[2]=glintZ-oz;
+    strike[3]=glintPower*(1-age)**2;
+    max=strike[3]/(5+(strike[0]-cam.pos[0])**2+(strike[2]-cam.pos[2])**2);
+  }else{strike[3]=0;glintPower=0}
   for (const light of crash.lum) {
     const x = light.x-ox, z = light.z-oz;
-    const k = light.cr * (1-light.t/light.dur)**2;
+    const reflection=crash.playerDyn && light.dur<.1;
+    const k = Math.min(9, light.cr) * (1-light.t/(reflection ? .218 : light.dur))**2;
     const contribution = k / (5 + (x-cam.pos[0])**2 + (z-cam.pos[2])**2);
     if (contribution <= max) continue;
     max = contribution;
+    if(reflection){
+      glintX=light.x;glintY=light.y;glintZ=light.z;
+      glintStart=time-light.t;glintPower=Math.min(9,light.cr);
+    }
     strike[0] = x; strike[1] = light.y; strike[2] = z; strike[3] = Math.min(9,k);
   }
   const b = crash.pb, dark = crash.playerDyn && (b.upY < 0.6 || b.y > 1.5);
-  const lamps = crash.on ? b.dm.lamps : 0;
+  const lamps = crash.on ? rearLights(b.dm) : 0;
   tail[0] = dark || (lamps & 1) ? 0 : 1;
   tail[1] = dark || (lamps & 2) ? 0 : 1;
 }
 const VIEW = { vp, pos: [0, 0, 0], r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1], tanX: 1, tanY: 1, sunDisk: 1 };
+let renderId = 0;
 function setCommon(pr) {
   const p = world.p;
   pr.use();
-  pr.set('uViewProj', VIEW.vp); pr.set('uCam', VIEW.pos); pr.set('uSunDir', world.sun); pr.set('uTime', time);
+  pr.set('uViewProj', VIEW.vp); pr.set('uCam', VIEW.pos); pr.set('uSunDisk', VIEW.sunDisk);
+  pr.set('uCamR', VIEW.r); pr.set('uCamU', VIEW.u); pr.set('uCamF', VIEW.f); pr.set('uTanFov', VIEW.tanX, VIEW.tanY);
+  // La caméra change à chaque face. Les autres valeurs sont les mêmes
+  // pour les six reflets et la vue principale.
+  if (pr.renderId === renderId) return;
+  pr.renderId = renderId;
+  pr.set('uSunDir', world.sun); pr.set('uTime', time);
   pr.set('uSpeed', p.v); pr.set('uOriginXZ', ((world.origin.x % 1024) + 1024) % 1024, ((world.origin.z % 1024) + 1024) % 1024);
   pr.set('uCars', carsA); pr.set('uCarsB', carsB); pr.set('uLdr', LDR ? 1 : 0);
-  pr.set('uNoise', 0); pr.set('uPalmTex', 1);
-  pr.set('uCamR', VIEW.r); pr.set('uCamU', VIEW.u); pr.set('uCamF', VIEW.f); pr.set('uTanFov', VIEW.tanX, VIEW.tanY);
-  pr.set('uBuildTime', world.builtT); pr.set('uHero', p.s, p.d, crash.playerDyn ? crash.pb.yaw : p.yaw + p.slip, p.brake); pr.set('uSunDisk', VIEW.sunDisk);
+  if(scenery.vessels && pr.has('uVessels'))pr.set('uVessels',scenery.vessels);
+  sunlight.uniforms(pr);
+  pr.set('uGrain',8); pr.set('uRelief',9); pr.set('uNoise', 0); pr.set('uPalmTex', 1);
+  pr.set('uBuildTime', world.builtT); pr.set('uHero', p.s, p.d, crash.playerDyn ? crash.pb.yaw : p.yaw + p.slip, p.brake);
   if (pr.has('uStrike')) pr.set('uStrike', strike);
   if (pr.has('uTail')) pr.set('uTail', tail);
+  if (trafficLights && pr.has('uRoadSpill')) pr.set('uRoadSpill',trafficLights);
   pr.set('uFeux', feux);       // CARREFOUR
   pr.set('uQ', QUAL);          // RÉALISME
   /* >>> CASSE hauteur de la voiture (ombre hors chaussée), trous des façades */ casse.communs(pr); /* <<< CASSE */
@@ -807,7 +983,7 @@ function setCommon(pr) {
 }
 
 // Le décor, dessiné pour l'image du jeu (principal) ou pour une face du cube d'environnement.
-function drawWorld(principal) {
+function drawWorld(principal, face) {
   const p = world.p;
   for (const [k, pr] of [['road', P.road], ['right', P.right], ['left', P.left]]) {
     setCommon(pr);
@@ -815,19 +991,25 @@ function drawWorld(principal) {
     gl.drawElements(gl.TRIANGLES, strips[k].n, gl.UNSIGNED_SHORT, 0);
   }
   setCommon(P.box);
-  gl.bindVertexArray(inst.box.va);
-  gl.drawElementsInstanced(gl.TRIANGLES, inst.box.n, gl.UNSIGNED_SHORT, 0, world.nBoxes);
+  const group = principal ? inst.box : reflectionBoxes(face);
+  if (group.count) {
+    gl.bindVertexArray(group.va);
+    gl.drawElementsInstanced(gl.TRIANGLES, group.n, gl.UNSIGNED_SHORT, 0, group.count);
+  }
   const cb = principal ? inst.carbox : inst.carboxAll, ncb = principal ? nCarBox : nCarBoxAll;
   if (ncb > 0) {
     gl.bindVertexArray(cb.va);
     gl.drawElementsInstanced(gl.TRIANGLES, cb.n, gl.UNSIGNED_SHORT, 0, ncb);
   }
-  if (principal || ENV.palms) {
+  const trees = principal || ENV.palms ? visibleTrees(VIEW, world.palms, world.nPalms, treeScratch) : 0;
+  if (trees) {
     setCommon(P.palm);
+    put(inst.palm.ib, treeScratch, trees * 8);
     gl.bindVertexArray(inst.palm.va);
-    gl.drawElementsInstanced(gl.TRIANGLES, inst.palm.n, gl.UNSIGNED_SHORT, 0, world.nPalms);
+    gl.drawElementsInstanced(gl.TRIANGLES, inst.palm.n, gl.UNSIGNED_SHORT, 0, trees);
   }
   if (principal) {
+    scenery.draw(setCommon, VIEW, casse, time);
     // >>> PIETONS
     pietons.draw(setCommon);
     // <<< PIETONS
@@ -835,10 +1017,12 @@ function drawWorld(principal) {
     P.people.set('uVolume', pietons.pret ? PORTEE : 0);       // PIETONS : les silhouettes proches laissent la place aux personnages en volume
     gl.bindVertexArray(inst.people.va);
     gl.drawArraysInstanced(gl.TRIANGLE_FAN, 0, 4, world.nPeople);
-    setCommon(P.bird);
-    P.bird.set('uHeading', world.road.at(p.s, tA).th);
-    gl.bindVertexArray(birdVao);
-    gl.drawArraysInstanced(gl.TRIANGLE_FAN, 0, 4, MONDE.nuit ? 0 : (MONDE.oiseaux ?? 12));      // MONDES : pas d'oiseaux la nuit
+    if (P.bird) {
+      setCommon(P.bird);
+      P.bird.set('uHeading', world.road.at(p.s, tA).th);
+      gl.bindVertexArray(birdVao);
+      gl.drawArraysInstanced(gl.TRIANGLE_FAN, 0, 4, MONDE.oiseaux ?? 12);
+    }
   }
   setCommon(P.ocean);
   gl.bindVertexArray(oceanVao);
@@ -851,7 +1035,7 @@ function drawWorld(principal) {
 }
 
 // Cube d'environnement : la scène vue depuis la voiture, pour de vraies réflexions sur la carrosserie.
-const ENV = { on: Q.get('env') !== '0', size: num('envsize', isTouch ? 128 : 256), palms: !isTouch, tex: null, fbs: [], tick: 0, pos: [0, 1, 0],
+const ENV = { on: Q.get('env') !== '0', size: num('envsize', isTouch ? 128 : TAKE ? 512 : 256), palms: !isTouch, tex: null, fbs: [], tick: 0, pos: [0, 1, 0],
   faces: [
     { f: [1, 0, 0], r: [0, 0, -1], u: [0, -1, 0] }, { f: [-1, 0, 0], r: [0, 0, 1], u: [0, -1, 0] },
     { f: [0, 1, 0], r: [1, 0, 0], u: [0, 0, 1] }, { f: [0, -1, 0], r: [1, 0, 0], u: [0, 0, -1] },
@@ -887,13 +1071,21 @@ function initEnv() {
 const ALL_FACES = [0, 1, 2, 3, 4, 5];
 const MOBILE_FACES = [[0, 4], [1, 5], [2, 3]];
 const DESKTOP_FACES = [[0, 1, 4, 5], [0, 1, 2, 3]];
+// En dernier recours, étaler les six vues des reflets sans en omettre.
+const LIMITED_FACES = [[0], [4], [1], [5], [2], [3]];
 function renderEnv(cx, cz) {
   if (!ENV.on) return;
   ENV.tick++;
   // À pleine vitesse, renouveler les flancs et les deux horizons au plus tard
   // toutes les deux images sur ordinateur, trois sur écran tactile.
-  const faces = TAKE || ENV.tick === 1 || Math.hypot(ENV.pos[0]-cx, ENV.pos[2]-cz) > 12
-    ? ALL_FACES : (isTouch || scaleIdx >= 3 ? MOBILE_FACES[ENV.tick%3] : DESKTOP_FACES[ENV.tick%2]);
+  // Le repère local se décale tous les 64 m. Seul un vrai saut de la
+  // voiture dans le monde justifie un renouvellement des six faces.
+  const x = world.origin.x + cx, z = world.origin.z + cz;
+  const limited = !CAP && !fixedScale && scaleIdx === SCALES.length - 1;
+  const cycle = limited ? LIMITED_FACES : isTouch || scaleIdx >= 3 ? MOBILE_FACES : DESKTOP_FACES;
+  const faces = TAKE || ENV.tick === 1 || Math.hypot(ENV.worldX-x, ENV.worldZ-z) > 12
+    ? ALL_FACES : cycle[ENV.tick % cycle.length];
+  ENV.worldX = x; ENV.worldZ = z;
   ENV.pos[0] = cx; ENV.pos[2] = cz;
   ENV.pos[1] = crash.playerDyn ? Math.max(0.4, crash.pb.y + 0.4) : 1.05 + (drawList[0].y || 0);
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
@@ -906,7 +1098,8 @@ function renderEnv(cx, cz) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, ENV.fbs[i]);
     gl.viewport(0, 0, ENV.size, ENV.size);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    drawWorld(false);
+    drawWorld(false, i);
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
   }
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_CUBE_MAP, ENV.tex);
   gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
@@ -1053,6 +1246,19 @@ function gatherCars() {
     const c = drawList[i];
     // >>> DEMAIN-VOITURES l'ombre de contact suit la taille et les proportions de la voiture
     const e = c && c.ech || 1, F = c && c.forme || UN4;
+    // Cap réel, même en sens inverse. Les optiques éteintes ou en l'air
+    // ne se reflètent plus au sol. La voiture du joueur a ses propres feux.
+    if(trafficLights && i>=1 && i<=3){
+      const j=(i-1)*4;
+      trafficLights[j+2]=trafficLights[j+3]=0;
+      if(c && !c.y && (!c.dynPos || (c.body.upY>.74 && c.body.y<.85))){
+        const yaw=c.heading-c.th, mask=c.body?.dm?rearLights(c.body.dm):0;
+        trafficLights[j]=Math.sin(yaw);
+        trafficLights[j+1]=Math.cos(yaw);
+        trafficLights[j+2]=mask&1?0:c.brake?1:.31;
+        trafficLights[j+3]=mask&2?0:c.brake?1:.31;
+      }
+    }
     carsA[i * 4] = c ? c.s : 1e9; carsA[i * 4 + 1] = c ? c.d : 0; carsA[i * 4 + 2] = 2.30 * e * F[2]; carsA[i * 4 + 3] = 0.92 * e * F[0];
     carsB[i * 4] = 1.24 * e * F[1]; carsB[i * 4 + 1] = c ? c.yawRel : 0; carsB[i * 4 + 2] = 0.20; carsB[i * 4 + 3] = c?.dynPos ? Math.max(0, c.body.y - 0.50) : 0;
     // <<< DEMAIN-VOITURES
@@ -1075,11 +1281,14 @@ function fsPass(pr, target, w, h) {
 const tex = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
 
 function render() {
+  renderId++;
+  if(scenery.vessels)scenery.prepareWater(cam.pos,time);
   const S = T.scene, p = world.p;
   const ox = world.origin.x, oz = world.origin.z;
   gatherCars();
   gatherLights(ox,oz);
-  tex(0, noiseTex); tex(1, palmTex);
+  sunlight.refresh(scenery,cam.pos,sceneryVersion);
+  tex(9, relief.texture); tex(8, grain.texture); tex(0, noiseTex); tex(1, palmTex);
   put(inst.carbox.ib, carBoxes, nCarBox * 16);
   put(inst.carboxAll.ib, carBoxesAll, nCarBoxAll * 16);
   // >>> MAILLAGE la voiture vue du soleil, pour ses ombres propres
@@ -1092,7 +1301,9 @@ function render() {
       wreckInverse.set(c.body.R);
       wreckHeight = poseHero.pos[1] + 0.5 * rot[4];
     }
-    heroMesh.renderShadow(c, world.sun, rot, (pr) => crash.carUniforms(pr, c), crash.on && crash.pb ? crash.pb.dm : null);
+    if (!isTouch || CAP || sunlight.refreshBody(renderId, rot, world.sun, c.steer, crash.playerDyn || c.dynPos || crash.cam.on)) {
+      heroMesh.renderShadow(c, world.sun, rot, (pr) => crash.carUniforms(pr, c), crash.on && crash.pb ? crash.pb.dm : null);
+    }
   }
   gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, heroMesh.shTex);
   // <<< MAILLAGE
@@ -1100,7 +1311,7 @@ function render() {
   renderEnv(h0.x + Math.cos(h0.th) * p.d - ox, h0.z - Math.sin(h0.th) * p.d - oz);
 
   // >>> PIETONS
-  pietons.update(world, time, cam.pos);
+  pietons.update(world, time, cam);
   // <<< PIETONS
   VIEW.vp = vp; VIEW.pos = cam.pos; VIEW.r = cam.r; VIEW.u = cam.u; VIEW.f = cam.f; VIEW.tanX = cam.tanX; VIEW.tanY = cam.tanY; VIEW.sunDisk = 1;
   gl.bindFramebuffer(gl.FRAMEBUFFER, S.fb);
@@ -1120,10 +1331,14 @@ function render() {
     // >>> MAILLAGE
     if (c.hero && heroMesh.ready) { heros = c; continue; }
     // <<< MAILLAGE
-    const b = world.road.at(c.s, tA);
-    P.car.set('uCarPos', b.x + Math.cos(b.th) * c.d - ox, 0, b.z - Math.sin(b.th) * c.d - oz);
-    P.car.set('uCarRot', carMatrix(c.heading, c.roll, c.pitch, carRot));
-    /* >>> CASSE */ if (c.y) P.car.set('uCarPos', b.x + Math.cos(b.th) * c.d - ox, c.y, b.z - Math.sin(b.th) * c.d - oz); /* <<< CASSE */
+    if (!c.dynPos) {
+      const b = world.road.at(c.s, tA);
+      const x = b.x + Math.cos(b.th) * c.d - ox, z = b.z - Math.sin(b.th) * c.d - oz;
+      const form = c.forme || UN4;
+      if (!visible(VIEW, x, c.y || 0, z, 3.2 * (c.ech || 1) * Math.max(form[0], form[1], form[2]))) continue;
+      P.car.set('uCarPos', x, c.y || 0, z);
+      P.car.set('uCarRot', carMatrix(c.heading, c.roll, c.pitch, carRot));
+    }
     P.car.set('uCarRoad', c.s, c.d, c.th, c.wheel % (Math.PI * 2));
     P.car.set('uCarState', c.brake, c.steer, c.v, c.hero);
     P.car.set('uPaint', c.paint); P.car.set('uPaint2', c.paint2); P.car.set('uStripes', c.stripes); P.car.set('uShape', c.shape); P.car.set('uEch', c.ech || 1);      // TAILLES
@@ -1146,6 +1361,7 @@ function render() {
   // ombres portées des passants
   gl.depthMask(false);
   gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+  scenery.lines?.draw(setCommon,VIEW,S);
   setCommon(P.card);
   gl.bindVertexArray(inst.card.va);
   gl.drawArraysInstanced(gl.TRIANGLE_FAN, 0, 4, world.nCards);
@@ -1155,7 +1371,8 @@ function render() {
   gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST);
   /* >>> CASSE ornières, gerbes de sable et d'eau, étincelles */ casse.dessinerFx(setCommon); /* <<< CASSE */
   // >>> CRASH étincelles, verre, débris, fumée, traces de pneus
-  crash.draw(setCommon);
+  crash.draw(setCommon, S);
+  wake.draw(setCommon,time,world,cam);
   // <<< CRASH
 
   // halo lumineux
@@ -1163,24 +1380,17 @@ function render() {
   let src = S;
   for (let i = 0; i < NB; i++) {
     const d = T.down[i];
-    fsPass(P.down, d, d.w, d.h).set('uTex', 0).set('uTexel', 0.5 / src.w, 0.5 / src.h).set('uFirst', i === 0 ? 1 : 0);
+    const spread = i ? .77 : .5;
+    fsPass(P.down, d, d.w, d.h).set('uTex', 0).set('uTexel', spread / src.w, spread / src.h).set('uFirst', i === 0 ? 1 : 0);
     tex(0, src.tex);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     src = d;
   }
-  let low = T.down[NB - 1];
-  for (let i = NB - 2; i >= 0; i--) {
-    const u = T.up[i];
-    fsPass(P.up, u, u.w, u.h).set('uTex', 0).set('uTex2', 1).set('uTexel', 1 / low.w, 1 / low.h).set('uSpread', 0.92);
-    tex(0, low.tex); tex(1, T.down[i].tex);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    low = u;
-  }
   // >>> RÉALISME occlusion ambiante à l'écran, à mi-résolution (qualité haute)
-  const AO_ON = QUAL > 0 && num('ao', 1) > 0;
   if (AO_ON) {
     fsPass(P.ao, T.ao, T.ao.w, T.ao.h).set('uDepth', 2).set('uTanXY', cam.tanX, cam.tanY).set('uAo', num('ao', 1));
-    tex(2, S.depthTex);
+    P.ao.set('uRadiance', 0).set('uVertical',cam.r[1],cam.u[1],cam.f[1],cam.pos[1]);
+    tex(0,S.tex); tex(2, S.depthTex);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   // <<< RÉALISME
@@ -1191,20 +1401,22 @@ function render() {
   const aspect = canvas.width / canvas.height;
   const pr = fsPass(P.comp, T.ldr, T.ldr.w, T.ldr.h);
   pr.set('uScene', 0).set('uBloom', 1).set('uVP', vpt[2] > 0 ? vpt[0] : 0.5, vpt[2] > 0 ? vpt[1] : 0.6);
-  pr.set('uBlur', num('blur', 1) * Math.min(0.125, 0.105 * Math.pow(p.v / 52, 1.1))).set('uSunUv', sun[0], sun[1], sun[2] > 0 ? 1 : 0);
+  pr.set('uSunUv', sun[0], sun[1], sun[2] > 0 ? 1 : 0);
   pr.set('uAspect', aspect).set('uExposure', P_EXPOSURE).set('uBloomK', P_BLOOM).set('uTime', time).set('uRays', num('rays', 0.045));
   // >>> CRASH fondu de remise sur la route, flou réduit pendant le ralenti
-  pr.set('uExposure', P_EXPOSURE * crash.expo).set('uBlur', num('blur', 1) * Math.min(0.125, 0.105 * Math.pow(p.v / 52, 1.1)) * crash.blurK);
+  pr.set('uExposure', P_EXPOSURE * crash.expo).set('uBlur', crash.cam.on ? 0 : num('blur', .52) * Math.min(.067, .053 * Math.pow(p.v / 52, 1.1)) * crash.blurK);
   // <<< CRASH
   // >>> PROFONDEUR de champ pendant les plans de crash : la mise au point suit le sujet de la caméra. Ouverture d'un objectif de cinéma
-  // (capteur de 24 mm, f/1,8) : les plans serrés en longue focale ont peu de profondeur, les plans larges restent nets.
+  // (capteur de 24 mm, f/3,6) : les plans serrés en longue focale ont peu de profondeur, les plans larges restent nets.
   { const cc = crash.cam, on = cc.on && Q.get('dof') !== '0';
     const zf = on ? Math.max(1.5, Math.hypot(cc.ps - cc.fs, cc.pd - cc.fd, cc.py - cc.fy)) : 10;
-    pr.set('uDepth', 2).set('uDof', zf, on ? num('dof', 1) * 0.024 / (4 * 1.8 * cam.tanY * cam.tanY) : 0, 0.017);
+    pr.set('uDepth', 2).set('uDof', zf, on ? num('dof', 1) * 0.024 / (4 * 3.6 * cam.tanY * cam.tanY) : 0, 0.007);
     tex(2, S.depthTex); }
   // <<< PROFONDEUR
-  pr.set('uAo', AO_ON ? num('ao', 1) : 0).set('uAoTex', 3); tex(3, T.ao.tex);      // RÉALISME occlusion ambiante à l'écran
-  tex(0, S.tex); tex(1, low.tex);
+  pr.set('uAo', AO_ON ? num('ao', 1) : 0).set('uAoTex', 3); tex(3, AO_ON ? T.ao.tex : noiseTex);
+  pr.set('uMedium', 4).set('uDiffuse', 5).set('uWide', 6);
+  tex(0, S.tex); tex(1, T.down[0].tex); tex(4, T.down[1].tex);
+  tex(5, T.down[2].tex); tex(6, T.down[3].tex);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   const fp = fsPass(P.final, null, canvas.width, canvas.height);
   fp.set('uTex', 0).set('uTexel', 1 / T.ldr.w, 1 / T.ldr.h).set('uTime', time).set('uAspect', aspect);
@@ -1213,12 +1425,67 @@ function render() {
   gl.bindVertexArray(null);
 }
 
+// Les pilotes préparent parfois le pipeline de dessin à sa première utilisation.
+// Rendre une vue fixe et amorcer les formats de mélange des impacts côté scène,
+// avant de démarrer l'horloge. Le canevas présenté reste intact.
+async function warmRenderer() {
+  render();
+  const scene = T.scene;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fb);
+  gl.viewport(0, 0, scene.w, scene.h);
+  gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1);
+  gl.enable(gl.DEPTH_TEST);
+  tex(9, relief.texture); tex(8, grain.texture); tex(0, noiseTex); tex(1, palmTex);
+  if (!engList.length) {
+    setCommon(P.engin);
+    P.engin.set('uEnv', 2);
+    gl.bindVertexArray(carVao);
+    gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);
+  }
+  const fx = (pr, vao, solid = false) => {
+    setCommon(pr);
+    gl.bindVertexArray(vao.va);
+    gl.drawArraysInstanced(solid ? gl.TRIANGLES : gl.TRIANGLE_FAN, 0, solid ? (vao.count || 36) : 4, 1);
+  };
+  wake.draw(setCommon,time,world,cam,true);
+  gl.enable(gl.DEPTH_TEST);
+  fx(crash.pDb, crash.dbVao, true);
+  fx(crash.pFx, crash.fxVao);
+  gl.enable(gl.BLEND); gl.depthMask(false);
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+  fx(crash.pSk, crash.skVao);
+  fx(casse.pG, casse.gVao);
+  gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+  fx(crash.pFx, crash.fxVao);
+  gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+  fx(crash.pFx, crash.fxVao);
+  gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE, gl.ZERO, gl.ONE);
+  fx(crash.pFx, crash.fxVao);
+  gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.SCISSOR_TEST);
+  gl.bindVertexArray(null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  // Aucun readPixels ni finish. Laisser le navigateur présenter la première
+  // image et répondre aux gestes pendant la préparation du pilote.
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  if (!fence) return;
+  const end = performance.now() + 1500;
+  while (!lost && performance.now() < end && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) {
+    await new Promise(resolve => setTimeout(resolve, 8));
+  }
+  gl.deleteSync(fence);
+}
+
 // --- boucle ---
 // Même suite d'impulsions à 30, 60 ou 120 Hz. Un seul dessin et un seul envoi des
 // buffers modifiés par image. En temps ralenti le pas de contact ralentit lui aussi.
 const STEP = 1 / 120;
-let pending = 0, dirty = 0, refresh = 0, audioElapsed = 0;
-function tick(elapsed) {
+// En direct, arrondir au pas le plus proche. Un peu de gigue autour
+// de 16,67 ms ne doit pas alterner entre un et trois pas de conduite.
+// Les captures avancent jusqu’au dernier pas intégral demandé.
+let pending = CAP ? 0 : STEP * 0.5, dirty = 0, refresh = 0, audioElapsed = 0;
+function tick(elapsed, uiDt = elapsed) {
   resize();
   pending += Math.min(0.25, Math.max(0, elapsed));
   while (pending + 1e-10 >= STEP) {
@@ -1227,8 +1494,7 @@ function tick(elapsed) {
   }
   if (refresh) uploadWorld(refresh===2 ? 'tout' : 'passants');
   if (refresh !== 2) {
-    if (dirty & 1) put(inst.box.ib, world.boxes, world.nBoxes * 16);
-    if (dirty & 2) put(inst.palm.ib, world.palms, world.nPalms * 8);
+    if (dirty & 1) uploadBoxes();
     if (!refresh && dirty & 4) put(inst.card.ib, world.cards, world.nCards * 8);
   }
   dirty = refresh = 0;
@@ -1236,7 +1502,7 @@ function tick(elapsed) {
     sound.update(audioElapsed, world.p, input.gas, input.brake);
     audioElapsed = 0;
   }
-  showDash(elapsed, crash, stunt, niveau);
+  showDash(uiDt, crash, stunt, niveau);
   render();
 }
 function simulate(dt) {
@@ -1251,8 +1517,10 @@ function simulate(dt) {
   // Enregistrement et relecture des commandes à la cadence de la simulation.
   if (CAP && window.__controls) window.__controls(input);
   let left = dt;
+  world.allowFollowing = !CAP && !niveau.mode && !demo.on && !Q.has('bot') && !Q.has('crashbot');
   while (left > 1e-5) { const h = Math.min(left, 1 / 120); world.step(h, input); /* >>> NIVEAUX */ niveau.step(h); /* <<< NIVEAUX */ /* >>> CRASH */ crash.step(h, input); /* <<< CRASH */ /* >>> CASSE */ casse.step(h, input, time); /* <<< CASSE */ left -= h; }
   time += dt;
+  wake.update(world,crash,time);
   // >>> CRASH
   stunt.step(crash, dt, dtReel);
   crash.frame(dtReel, dt, cam);
@@ -1277,27 +1545,42 @@ function simulate(dt) {
   if (hintTimer > 0) { hintTimer -= dt; if (hintTimer <= 0) hint.classList.remove('on'); }
 }
 
-// résolution dynamique : on descend si la cadence chute, on retente de monter de temps en temps
-const perf = { acc: 0, n: 0, cool: 4, retry: 8, slow: 0 };
+// Réagir vite aux images lentes répétées, sans redimensionner sur une pointe
+// isolée. Réserver la remontée aux portions lentes hors accident.
+const perf = { acc: 0, n: 0, cool: 4, retry: 8, slow: 0, fast: 0, best: 16.67, late: 0, settle: 0 };
 function adapt(ms) {
-  if (fixedScale > 0 || CAP) return;
-  perf.acc += ms; perf.n++;
-  if (perf.acc < 1000) return;
+  if (fixedScale > 0 || CAP || ms <= 0 || ms > 250) return;
+  // Cinq images lentes de suite méritent une réponse plus rapide que
+  // la moyenne sur 500 ms. Ignorer les pics isolés et le redimensionnement.
+  perf.settle = Math.max(0, perf.settle - ms);
+  perf.late = !perf.settle && ms > 27 ? perf.late + 1 : 0;
+  const urgent = perf.late >= 5 && scaleIdx < SCALES.length - 1;
+  perf.acc += Math.min(ms, 50); perf.n++;
+  if (!urgent && perf.acc < 500) return;
   const avg = perf.acc / perf.n;
+  perf.cool -= perf.acc * 0.001;
   perf.acc = 0; perf.n = 0;
-  perf.cool -= 1;
-  perf.best = Math.min((perf.best || 16.7) * 1.01, avg);
-  const target = perf.best < 10.5 ? 8.34 : 16.67;          // écran 120 Hz ou 60 Hz
-  if (avg > target * 1.17) perf.slow++; else perf.slow = 0;
-  if (perf.slow >= 2 && scaleIdx < SCALES.length - 1) { scaleIdx++; allocTargets(); perf.slow = 0; perf.cool = perf.retry; perf.retry = Math.min(60, perf.retry * 2); }
-  else if (avg < target * 1.045 && perf.cool <= 0 && scaleIdx > 0) { scaleIdx--; allocTargets(); perf.cool = 6; }
+  perf.best = Math.min(perf.best * 1.005, avg);
+  const target = perf.best < 10 ? 8.34 : perf.best < 13 ? 11.11 : 16.67;
+  perf.slow = avg > target * 1.17 ? perf.slow + 1 : 0;
+  perf.fast = avg < target * 1.045 ? perf.fast + 1 : 0;
+  if ((urgent || perf.slow >= 2 || avg > target * 1.6) && scaleIdx < SCALES.length - 1) {
+    scaleIdx++;
+    perf.settle = 160; perf.late = 0;
+    perf.slow = 0; perf.cool = perf.retry; perf.retry = Math.min(60, perf.retry * 2);
+    viewportDirty = true;
+  } else if (perf.fast >= 6 && perf.cool <= 0 && scaleIdx > 0 && world.p.v < 30 && !crash.playerDyn && !crash.cam.on) {
+    scaleIdx--;
+    perf.fast = 0; perf.cool = 6;
+    viewportDirty = true;
+  }
 }
 
 const fpsBox = Q.has('fps') ? document.getElementById('fps') : null;
 let last = 0, fAcc = 0, fN = 0;
 function loop(now) {
   requestAnimationFrame(loop);
-  if (document.hidden) { last = now; return; }
+  if (document.hidden || lost) { last = now; return; }
   pollPad();
   const ms = last ? now - last : 16.7;
   last = now;
@@ -1306,9 +1589,21 @@ function loop(now) {
   if (fpsBox) { fAcc += ms; fN++; if (fAcc > 500) { fpsBox.textContent = `${(1000 * fN / fAcc).toFixed(0)} fps · ${T.scene.w}×${T.scene.h}${LDR ? ' · 8-bit' : ''}`; fAcc = 0; fN = 0; } }
 }
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) sound.suspend(); else { sound.resume(); last = 0; } });
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); });
-canvas.addEventListener('webglcontextrestored', () => location.reload());
+function pauseView() {
+  clearControls();
+  sound.suspend();
+  last = 0;
+}
+function resumeView() {
+  if (document.hidden || lost) return;
+  clearControls();
+  viewportDirty = true;
+  last = 0;
+  sound.resume();
+}
+document.addEventListener('visibilitychange', () => document.hidden ? pauseView() : resumeView());
+addEventListener('pagehide', pauseView);
+addEventListener('pageshow', e => { if (e.persisted) resumeView(); });
 
 // >>> MONDES bouton du monde suivant, et nom du monde au départ
 var selecteur;
@@ -1344,7 +1639,7 @@ var selecteur;
   S.fermer = () => { S.ouvert = false; if (box) box.classList.remove('on'); };
   S.basculer = () => (S.ouvert ? S.fermer() : S.ouvrir());
   S.choisir = () => { if (S.i === ici) S.fermer(); else allerMonde(MONDES[S.i].id); };
-  S.bouger = (dx, dy) => { const n = MONDES.length, col = 5; S.i = Math.max(0, Math.min(n - 1, S.i + dx + dy * col)); S.maj(); };
+  S.bouger = (dx, dy) => { const n = MONDES.length, col = matchMedia('(max-aspect-ratio: 4/3)').matches ? 2 : n; S.i = Math.max(0, Math.min(n - 1, S.i + dx + dy * col)); S.maj(); };
   S.manette = (edge, pr) => {
     if (edge(0)) S.choisir(); if (edge(1)) S.fermer();
     if (edge(12)) S.bouger(0, -1); if (edge(13)) S.bouger(0, 1); if (edge(14)) S.bouger(-1, 0); if (edge(15)) S.bouger(1, 0);
@@ -1373,14 +1668,31 @@ hint.textContent = isTouch
 if (Q.get('hud') !== '0' && !CAP && !DEMO_OK) hint.classList.add('on');
 if (fpsBox) fpsBox.style.display = 'block';
 
+try {
+  errBox.dataset.stage = 'Shaders';
+  await finishPrograms(gl, CAP);
+  // Pour les films, le tout premier plan doit être reproductible. En jeu,
+  // les volumes de base permettent de démarrer même sur un réseau lent.
+  if (CAP) await Promise.all([sceneryReady,grain.ready,relief.ready]);
+  heroMesh.checkShadow();
+  sunlight.check();
+} catch (e) { fail(String(e.message || e)); throw e; }
+errBox.dataset.stage = 'Render targets';
 resize();
 initEnv();
+errBox.dataset.stage = 'Scenery · ' + MONDE.id;
 world.build(0);
 uploadWorld();
+if (!scenery.ready) sceneryReady.then(() => {
+  if (!lost && scenery.ready && !scenery.active) uploadBoxes();
+});
 cam.heading = world.road.at(world.p.s, tA).th;
-if (DEMO_OK) demoStart();
+if (DEMO_OK && !userActive) demoStart();
 updateCamera(0);
-window.game = { ready: Promise.all([meshReady, peopleReady]).then(() => ({triangles: heroMesh.tris, people: pietons.pret})), stunt, world, cam, gl, T, get time() { return time; }, input };
+errBox.dataset.stage = 'First frame · ' + MONDE.id;
+if (!CAP && !lost) await warmRenderer();
+delete errBox.dataset.stage;
+window.game = { scenery, ready: Promise.all([meshReady, peopleReady]).then(() => ({triangles: heroMesh.tris, people: pietons.pret})), stunt, world, cam, gl, T, get time() { return time; }, input };
 // >>> CRASH
 window.game.crash = crash;
 window.game.score = score;
@@ -1390,18 +1702,26 @@ window.game.pietons = pietons;
 window.game.casse = casse;       // CASSE
 window.game.demo = demo; window.game.newRace = newRace;         // DÉMO
 if (CAP) {
-  if (TAKE) {
+  // La lecture dans la galerie utilise la même horloge que l’export, à la taille de sa fenêtre.
+  {
     // The film walks the same 120 Hz clock as play. Keep accumulated dirty
     // buffers for the next displayed frame. No speculative WebGL renders.
-    let takeStep = 0;
+    let takeStep = 0, drawnStep = 0;
     window.__seekTake = (step, paint = true) => {
       if (!Number.isInteger(step) || step < takeStep) throw Error('Reload a take to rewind it');
       while (takeStep < step) { simulate(STEP); takeStep++; }
-      if (paint) tick(0);
+      if (paint) {
+        tick(0, (takeStep - drawnStep) * STEP);
+        drawnStep = takeStep;
+      }
       return canvas;
     };
   }
-  window.__frame = (ms) => { tick(ms / 1000); };
+  window.__frame = (ms) => {
+    // Inspecter le maillage sous un autre angle sans faire avancer la simulation.
+    if (ms===0 && window.__vue) { resize(); updateCamera(0); }
+    tick(ms / 1000);
+  };
   /* >>> PARTIE */ window.__pollPad = pollPad;      // essais : manette simulée lue à la demande (dev/essai_flux.mjs) /* <<< PARTIE */
   window.__shot = (q = 0.92) => canvas.toDataURL('image/jpeg', q);
   window.__ready = true;

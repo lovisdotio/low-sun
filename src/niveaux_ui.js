@@ -22,7 +22,7 @@ const CADENAS = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" str
 const UI = 'ui/';
 const NB3 = ['logo', 'getready', 'compte_3', 'compte_2', 'compte_1', 'compte_go', 'newbest', 'medaille_bronze', 'medaille_argent', 'medaille_or',
   'bilan_carnage', 'bilan_big', 'bilan_wrecked', 'bilan_notenough', 'bilan_missed', 'niveau_1', 'niveau_2', 'niveau_3', 'niveau_4', 'niveau_5', 'niveau_6', 'niveau_7', 'niveau_8'];
-const TITRE_NIV = { 'RUSH HOUR': 1, 'GATE QUEUE': 2, 'BRIDGE JAM': 3, 'WORK ZONE': 4, 'TULIP RING': 5, 'NIGHT LINE': 6, 'SWITCHBACK T': 7, 'HEAD-ON STORM': 8, 'HEAD-ON DIKE': '8b' };
+const TITRE_NIV = { 'RUSH HOUR': 1, 'GATE QUEUE': 2, 'BRIDGE JAM': 3, 'WORK ZONE': 4, 'DOCKSIDE RING': 5, 'NIGHT LINE': 6, 'SWITCHBACK T': 7, 'NIGHT CONVOY': 8 };
 const MEDI = ['medaille_bronze', 'medaille_argent', 'medaille_or'];
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const img = (nom, alt, cls = '') => nom ? `<img class="nb3 ${cls}" src="${UI}${nom}.webp" alt="${esc(alt)}" data-alt="${esc(alt)}" draggable="false">` : `<span class="nb3t ${cls}">${esc(alt)}</span>`;
@@ -53,7 +53,7 @@ html.niveau #score, html.niveau #monde, html.niveau #demo, html.niveau #nivbtn {
 #niv-hud .dist.off { opacity: 0; }
 #niv-hud .met { position: absolute; top: max(16px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .2s; }
 #niv-hud .met.on { opacity: 1; }
-#niv-hud.choc .tag { opacity: 0; transition: opacity .2s; }
+#niv-hud.choc .dist, #niv-hud.choc .tag { opacity: 0; transition: opacity .2s; }
 #niv-hud .met .k { font-size: 10px; letter-spacing: .4em; opacity: .7; }
 #niv-hud .met .v { font-weight: 800; font-size: clamp(38px, 7.2vw, 92px); line-height: .95; color: var(--nj); letter-spacing: -.01em; margin-top: 2px; display: inline-block; }
 #niv-hud .met .v.cl { animation: nivcl .28s cubic-bezier(.2,1.6,.4,1); }
@@ -154,7 +154,7 @@ html.niveau #score, html.niveau #monde, html.niveau #demo, html.niveau #nivbtn {
 
 /* ----- carte de progression ----- */
 #niv-sel { position: fixed; inset: 0; display: none; z-index: 23; box-sizing: border-box; padding: max(22px, env(safe-area-inset-top)) max(4vw, 18px) max(18px, env(safe-area-inset-bottom));
-  background: radial-gradient(ellipse at 50% 120%, rgba(30,30,10,.75), rgba(4,4,6,.96) 60%); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); flex-direction: column; overflow: hidden; }
+  background: radial-gradient(ellipse at 50% 120%, rgba(30,30,10,.75), rgba(4,4,6,.96) 60%); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; }
 #niv-sel.on { display: flex; animation: nivfd .3s ease-out; }
 @keyframes nivfd { from { opacity: 0; } to { opacity: 1; } }
 #niv-sel .tete { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; }
@@ -165,7 +165,7 @@ html.niveau #score, html.niveau #monde, html.niveau #demo, html.niveau #nivbtn {
 #niv-sel .tot b { display: block; font-weight: 800; font-size: clamp(22px, 3vw, 38px); }
 #niv-sel .tot span { font-size: 10px; letter-spacing: .3em; opacity: .6; }
 #niv-sel .tot .niv-md i { width: 12px; height: 12px; }
-#niv-sel .frise { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; margin: 2vh 0; }
+#niv-sel .frise { position: relative; flex: 1 0 auto; display: flex; align-items: center; margin: 2vh 0; }
 #niv-sel .rail { position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: rgba(255,255,255,.12); }
 #niv-sel .rail div { height: 100%; background: var(--nj); width: 0; transition: width .6s cubic-bezier(.6,0,.2,1); }
 #niv-sel .cartes { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: clamp(6px, 1vw, 14px); width: 100%; }
@@ -238,17 +238,7 @@ img.nb3 { display: block; max-width: 100%; height: auto; user-select: none; -web
   62% { transform: translateY(-16px) rotate(-3deg); } 78% { transform: translateY(0) rotate(1deg); } 90% { transform: translateY(-4px); } 100% { transform: none; opacity: 1; } }
 @keyframes nb3pulse { 0%,100% { transform: skewX(-12deg) scale(1); } 50% { transform: skewX(-12deg) scale(1.12); } }
 
-/* boutons : parallélogrammes ; principal jaune, secondaires noirs à liseré jaune ; sélection = ombre dure + décalage */
-.nivb { border-radius: 0; border: 1.5px solid rgba(255,255,255,.28); background: linear-gradient(180deg, #17171a, var(--nk)); color: #fff;
-  transform: skewX(-12deg); font: 800 13px/1 Focal, system-ui, sans-serif; letter-spacing: .2em; padding: 14px 16px 13px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.14); transition: transform .14s cubic-bezier(.2,1.4,.4,1), box-shadow .14s, background .12s, color .12s, border-color .12s; }
-.nivb.sel { border-color: var(--nj); color: var(--nj); transform: skewX(-12deg) translate(-3px, -3px); box-shadow: 5px 5px 0 rgba(255,255,0,.28), inset 0 1px 0 rgba(255,255,255,.14); }
-.nivb.pri { border-color: var(--nj); background: linear-gradient(180deg, #ffff5c, var(--nj) 55%, #e6e600); color: #000; box-shadow: inset 0 1px 0 rgba(255,255,255,.8), inset 0 -2px 0 rgba(0,0,0,.18); }
-.nivb.pri.sel, .nivb.sel.pri { background: linear-gradient(180deg, #ffff5c, var(--nj) 55%, #e6e600); color: #000; transform: skewX(-12deg) translate(-3px, -3px);
-  box-shadow: 6px 6px 0 #000, 6px 6px 0 1.5px rgba(255,255,255,.5), inset 0 1px 0 rgba(255,255,255,.8); }
-.nivb:active { transform: skewX(-12deg) translate(1px, 1px); box-shadow: none; }
-.nivb .auto { height: 4px; background: #000; opacity: .55; }
-#nivbtn { border-radius: 0; transform: skewX(-12deg); background: var(--nj); color: #000; font-weight: 800; letter-spacing: .2em; opacity: 1; box-shadow: 4px 4px 0 rgba(0,0,0,.5); }
+
 
 /* HUD */
 #niv-hud .tag b { font-style: italic; } #niv-hud .tag b::before { content: ''; display: inline-block; width: 18px; height: 10px; margin-right: 10px; background: var(--nj); transform: skewX(-20deg); vertical-align: 0; }
@@ -356,6 +346,87 @@ img.nb3 { display: block; max-width: 100%; height: auto; user-select: none; -web
   #niv-sel .det { margin-top: 8px; }
   #niv-sel .det .n { width: min(440px, 46vw); margin: 4px 0 4px; }
 }
+/* The scene stays readable when the score reaches seven digits. */
+#niv-hud .met { width: max-content; max-width: 94vw; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#niv-hud .met .v { font-size: clamp(33px, min(5.4vw, 8.2vh), 76px); }
+#niv-hud .met .x { margin-left: .61em; margin-top: .22em; font-size: clamp(15px,min(2.7vw,4vh),31px); }
+#niv-hud .met .k { text-transform: uppercase; letter-spacing: .22em; padding-inline: 13px; }
+#niv-hud .met .s, #niv-hud .tag, #niv-hud .dist { text-shadow: 0 1px 4px #000,0 1px 14px #000; }
+#niv-hud .dist .bar div { width: 100%; transform-origin: left; }
+#niv-hud .met .ladder { display:flex; width: min(210px,42vw); margin:6px auto 0; height: 4px; gap:4px; transform: skewX(-16deg); }
+#niv-hud .ladder i { flex: 1; background:rgba(10,10,11,.65); box-shadow:0 1px 1px #1118; }
+#niv-hud .ladder i::after { content:''; display:block; height:100%; background:var(--nj); transform:scaleX(var(--fill,0)); transform-origin: left; }
+#niv-hud .ladder i.done::after { background:#fff; }
+#niv-hud .ladder i:last-child.done::after { background:var(--nj); }
+#niv-hud .met .s { margin-top: 5px; }
+#niv-bilan .w { flex-wrap:wrap; row-gap:3px; }
+#niv-bilan .u, #niv-sel .det .bq { line-height:1.35; letter-spacing:.1em; }
+#niv-bilan .u { margin-top:5px; }
+#niv-bilan .bt .auto { width: 100%; transform:scaleX(0); transform-origin:left; }
+#niv-sel .det .o img { opacity: .57; }
+#niv-sel .det .o img.earned { opacity:1; }
+#niv-sel .carte { animation-fill-mode: backwards; }
+@media(max-width: 940px) {
+  #niv-hud .tag { max-width: 33vw; }
+  #niv-hud .tag b { letter-spacing:.11em; font-size:11px; }
+  #niv-hud .tag span { font-size:9px; line-height:1.3; letter-spacing:.09em; }
+  #niv-hud .dist { width: 29vw; }
+}
+@media(max-width: 580px) and (orientation: portrait) {
+  #niv-hud .tag { max-width:66vw; left:max(12px,env(safe-area-inset-left)); }
+  #niv-hud .dist { width:52vw; top:calc(max(14px,env(safe-area-inset-top)) + 47px); }
+  #niv-hud .met { top:calc(max(14px,env(safe-area-inset-top)) + 37px); }
+  #niv-hud .met .s { font-size:10px; }
+  #niv-bilan .tot { gap:6px; }
+  #niv-bilan .m { gap:5px; height:clamp(30px,9.2vw,44px); }
+  #niv-bilan .m div { width:clamp(30px,9.2vw,44px); height:100%; }
+  #niv-bilan .s { font-size:clamp(26px,8.6vw,42px); }
+  #niv-bilan .l span { font-size:10px; }
+  #niv-bilan .l b { font-size:15px; }
+  #niv-bilan .bt { gap:6px; }
+  #niv-sel .det .o { white-space:nowrap; gap:3px; font-size:11px; }
+  #niv-sel .det .o img { width:17px; margin-left:6px; }
+  #niv-sel .det .ac .nivb { min-width:0; }
+  #niv-sel .det { gap:9px; }
+  #niv-sel .det .bq { font-size:10px; }
+}
+@media(max-height:500px) and (orientation:landscape){
+  #niv-hud .tag { top:max(9px,env(safe-area-inset-top)); max-width:31vw; }
+  #niv-hud .tag span { display:none; }
+  #niv-hud .dist { top:max(9px,env(safe-area-inset-top)); width:27vw; }
+  #niv-hud .dist i { font-size:18px; }
+  #niv-hud .dist .bar { height:3px; margin-top:4px; }
+  #niv-hud .met { top:max(6px,env(safe-area-inset-top)); }
+  #niv-hud .met .v { font-size:clamp(21px,7.8vh,38px); }
+  #niv-hud .met .k, #niv-hud .met .s { font-size:9px; letter-spacing:.12em; }
+  #niv-hud .met .ladder { margin-top:2px; height:3px; width:128px; }
+  #niv-hud .met .s { margin-top:3px; }
+  #niv-hud .pile div { font-size:10px; }
+  #niv-sel { padding: 10px max(20px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left)); }
+  #niv-sel .tete .logo { width: 33vh; }
+  #niv-sel .carte { height:28vh; aspect-ratio:auto; }
+  #niv-sel .carte .nb { bottom:19px; left:4px; font-size:16px; }
+  #niv-sel .carte .md { left:7px; bottom:5px; }
+  #niv-sel .det .n { width:min(41vw,54vh); }
+  #niv-sel .det .ac .nivb { min-width:0; padding:10px 12px; font-size:11px; }
+  #niv-sel .det .ac p, #niv-bilan .ky { display:none; }
+  #niv-sel .det .o { margin-top:5px; font-size:11px; }
+  #niv-sel .det .bq { margin-top:4px; font-size:10px; }
+  #niv-sel .det .s { display:none; }
+  #niv-bilan .pan { left:max(22px,env(safe-area-inset-left)); width:min(70vw,440px); max-height:94dvh; overflow-y:auto; padding:4px 14px; touch-action:pan-y; }
+  #niv-bilan .tt { width:39vh; margin:5px 0; }
+  #niv-bilan .s { font-size:31px; }
+  #niv-bilan .l div { padding:2px 0; }
+  #niv-bilan .l b { font-size:14px; }
+  #niv-bilan .m { height:31px; margin:4px 0; }
+  #niv-bilan .m div { width:31px; height:31px; }
+  #niv-bilan .tot .k { padding:0; }
+  #niv-bilan .w, #niv-bilan .u { margin:2px 0; font-size:10px; }
+  #niv-bilan .bt .nivb { padding:10px 12px; font-size:12px; }
+}
+@media(prefers-reduced-motion:reduce){
+  #niv-hud .met .v.cl, #niv-hud .met .x.pl, #niv-cd.secoue { animation:none; }
+}
 /* <<< UI-NB3 */
 `;
 
@@ -366,9 +437,21 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
   // ---------- progression ----------
   P.niv = function () { return this.partie ? this.partie.p.niveaux || {} : {}; };
   P.ouvert = function (k) {
-    if (k <= 0 || this.Q.get('tout') === '1') return true;
+    if (!Number.isInteger(k) || k < 0 || k >= N.length) return false;
+    if (k === 0 || this.Q.get('tout') === '1') return true;
     const r = this.niv()[N[k - 1].id];
     return !!(r && r.m >= 1);
+  };
+
+  // A saved medal is never taken away. Show the gap for this attempt,
+  // and recommend a new challenge once all junctions are open.
+  P.suggestion = function () {
+    const pr = this.niv();
+    for (let m=1; m<=3; m++) {
+      const next = N.findIndex((L,i) => this.ouvert(i) && (pr[L.id]?.m || 0)<m);
+      if (next>=0) return next;
+    }
+    return 0;
   };
 
   // ---------- construction ----------
@@ -382,13 +465,11 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     const sansHud = this.Q.get('hud') === '0';
     // HUD
     const hud = this.hud = d.createElement('div'); hud.id = 'niv-hud'; hud.className = 'nivf';
-    hud.innerHTML = `<div class="tag"><b></b><span></span></div><div class="met"><div class="k">DAMAGE</div><div><span class="v">0</span><span class="x"></span></div><div class="s"></div></div>
+    hud.innerHTML = `<div class="tag"><b></b><span></span></div><div class="met"><div class="k">DAMAGE</div><div><span class="v">0</span><span class="x"></span></div><div class="ladder" aria-hidden="true"><i></i><i></i><i></i></div><div class="s"></div></div>
       <div class="pile"></div><div class="dist"><i></i><div class="bar"><div></div></div></div>`;
-    this.hudEl = { tag: hud.querySelector('.tag'), met: hud.querySelector('.met'), v: hud.querySelector('.met .v'), x: hud.querySelector('.met .x'), s: hud.querySelector('.met .s'),
+    this.hudEl = { tag: hud.querySelector('.tag'), met: hud.querySelector('.met'), goal: hud.querySelector('.met .k'), bars: [...hud.querySelectorAll('.ladder i')], v: hud.querySelector('.met .v'), x: hud.querySelector('.met .x'), s: hud.querySelector('.met .s'),
       pile: hud.querySelector('.pile'), dist: hud.querySelector('.dist'), barre: hud.querySelector('.dist .bar div') };
     d.body.appendChild(hud);
-    // le déroulé écrit la distance dans le dernier enfant du HUD : on lui donne un élément muet, la vraie distance est affichée par majHud
-    this.hud.appendChild(d.createElement('i')).style.display = 'none';
     // intro + compte à rebours
     const cd = this.cd = d.createElement('div'); cd.id = 'niv-cd'; cd.className = 'nivf';
     cd.innerHTML = '<div class="lb h"></div><div class="lb b"></div><div class="ca"></div><div class="sk"></div><div class="c"></div>';
@@ -404,7 +485,7 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.bI = this.bVis().indexOf(b); this.agirBilan(); });
       b.addEventListener('pointerenter', () => { const i = this.bVis().indexOf(b); if (i >= 0) { this.bI = i; this.majBilan(); } });
     });
-    bi.addEventListener('pointerdown', () => this.stopAuto());
+    bi.addEventListener('pointerdown', () => { this.stopAuto(); if (this.dec && !this.bPret) this.dec.t = 99; });
     d.body.appendChild(bi);
     // carte de progression
     const se = this.se = d.createElement('div'); se.id = 'niv-sel'; se.className = 'nivf';
@@ -418,11 +499,11 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
       const c = d.createElement('div'); c.className = 'carte'; c.style.animationDelay = (k * 0.04) + 's';
       c.innerHTML = `<img alt=""><div class="nb">${pad2(k + 1)}</div><div class="md niv-md"><i></i><i></i><i></i></div><div class="lk">${CADENAS}</div>`;
       c.querySelector('img').src = 'captures-mondes/vignettes/' + L.monde + '.jpg';
-      c.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (this.selI === k || !this.isTouch) { this.selI = k; this.majChoix(); this.allerSi(k); } else { this.selI = k; this.majChoix(); } });
+      c.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (this.selI === k || !this.isTouch) { this.selI = k; this.majChoix(); this.allerSi(k); } else { this.selI = k; this.majChoix(); } });
       c.addEventListener('pointerenter', () => { if (!this.isTouch) { this.selI = k; this.majChoix(); } });
       g.appendChild(c); return c;
     });
-    for (const b of se.querySelectorAll('.ac button')) b.addEventListener('pointerdown', (e) => {
+    for (const b of se.querySelectorAll('.ac button')) b.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
       const a = b.dataset.a; if (a === 'go') this.allerSi(this.selI); else if (a === 'free') this.libre(); else this.fermerChoix();
     });
@@ -432,7 +513,8 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     if (this.mode && !this.CAP && !sansHud) { wp.className = 'on out'; setTimeout(() => { wp.className = ''; }, 650); }
     // bouton d'accès depuis le jeu normal
     if (!this.on && !this.CAP && !sansHud) {
-      const b = d.createElement('button'); b.id = 'nivbtn'; b.textContent = 'JUNCTIONS';
+      const b = d.createElement('button'); b.id = 'nivbtn'; b.title='Crash Junctions (J)';
+      b.innerHTML = '<img src="ui/key-junctions.webp" alt="Crash Junctions" draggable="false">';
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.ouvrirChoix(); });
       d.body.appendChild(b);
     }
@@ -446,7 +528,8 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
         e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return;
         if (k === 'Escape' || k === 'Tab' || k === 'j' || k === 'J') this.fermerChoix();
         else if (k === 'Enter' || k === ' ') this.allerSi(this.selI);
-        else if (k === 'ArrowLeft' || k === 'ArrowUp') this.bougerChoix(-1); else if (k === 'ArrowRight' || k === 'ArrowDown') this.bougerChoix(1);
+        else if (k === 'ArrowLeft' || k === 'ArrowUp') this.bougerChoix(-1, k === 'ArrowUp');
+        else if (k === 'ArrowRight' || k === 'ArrowDown') this.bougerChoix(1, k === 'ArrowDown');
         return;
       }
       if (this.bilanOuvert) {
@@ -473,9 +556,9 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     const L = this.L, h = this.hudEl;
     this.hud.classList.add('on');
     h.tag.firstChild.textContent = `${pad2(this.k + 1)} · ${L.nom}`;
-    h.tag.lastChild.textContent = `${MONDE.nom} · gold ${fmt(L.obj[2])}`;
+    const medal = Math.min(2,this.niv()[L.id]?.m || 0);
+    h.tag.lastChild.textContent = `${MONDE.nom} · ${MED[medal]} ${fmt(L.obj[medal])}`;
     h.dist.firstChild.textContent = '';
-    this.etaitOuvert = this.ouvert(this.k + 1);
     this.hv = { vu: 0, x: 1, n: 0, vus: new Set(), lignes: [], d0: L.depart || 400 };
     // intro (sautée par les pilotes d'essai, sauf ?intro=1)
     const sansIntro = this.Q.get('intro') === '0' || (this.bot && this.Q.get('intro') !== '1') || this.Q.get('hud') === '0';
@@ -558,7 +641,7 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     h.dist.classList.toggle('off', !enApproche);
     if (enApproche) {
       const t = `${Math.round(reste)} M`; if (h.dist.firstChild.textContent !== t) h.dist.firstChild.textContent = t;
-      h.barre.style.width = (clamp(1 - reste / H.d0, 0, 1) * 100).toFixed(1) + '%';
+      h.barre.style.transform = 'scaleX(' + clamp(1 - reste / H.d0, 0, 1).toFixed(4) + ')';
     }
     // compteur
     const actif = this.phase === 'choc' || (this.phase === 'elan' && s.serie);
@@ -567,10 +650,28 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     if (actif) {
       const avant = H.vu;
       H.vu += (val - H.vu) * (1 - Math.exp(-dtR * 9)); if (val - H.vu < 8) H.vu = val;
-      if (H.vu - (H.tCl || 0) > 4000 || (val > avant + 1500 && !H.clT)) { H.tCl = H.vu; h.v.classList.remove('cl'); void h.v.offsetWidth; h.v.classList.add('cl'); }
-      h.v.textContent = fmt(H.vu);
+      // No forced layout while impacts arrive in quick succession.
+      const targets = this.L.obj, medal = targets.findIndex(t=>H.vu<t);
+      if (medal !== H.medal) {
+        h.goal.textContent = medal < 0 ? 'Gold secured' : MED[medal] + ' · ' + fmt(targets[medal]);
+        H.medal = medal;
+      }
+      h.bars.forEach((bar,i)=>{
+        const lo = targets[i-1] || 0;
+        const fill = clamp((H.vu-lo)/(targets[i]-lo),0,1).toFixed(3);
+        if (bar.dataset.fill === fill) return;
+        bar.dataset.fill = fill;
+        bar.style.setProperty('--fill',fill);
+        bar.classList.toggle('done',H.vu>=targets[i]);
+      });
+      H.pulse = Math.max(0,(H.pulse||0)-dtR);
+      if (!H.pulse && (H.vu-(H.tCl||0)>12000 || val>avant+10000)) {
+        H.pulse = 0.28; H.tCl = H.vu; h.v.classList.add('cl');
+      } else if (H.pulse < 0.10) h.v.classList.remove('cl');
+      const text = fmt(H.vu);
+      if (h.v.textContent!==text) h.v.textContent = text;
       const m = s.serie ? Math.min(10, Math.max(1, s.serie.autos.size)) : 1;
-      if (m !== H.x) { H.x = m; h.x.textContent = m > 1 ? '×' + m : ''; h.x.classList.remove('pl'); void h.x.offsetWidth; if (m > 1) h.x.classList.add('pl'); }
+      if (m !== H.x) { H.x = m; h.x.textContent = m > 1 ? '×' + m : ''; if (m>1) h.x.animate?.([{transform:'scale(1.22) skewX(-12deg)'},{transform:'scale(1) skewX(-12deg)'}],{duration:240,easing:'ease-out'}); }
       const n = this.autos ? this.autos.size : 0;
       if (n !== H.n) { H.n = n; h.s.textContent = n ? `${n} ${n > 1 ? 'vehicles' : 'vehicle'} wrecked` : ''; }
     }
@@ -621,7 +722,8 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     bi.querySelector('.bt').classList.remove('on');
     const dernier = this.k >= N.length - 1;
     // boutons : réussi → NEXT d'abord ; raté → RETRY d'abord ; dernier carrefour → MAP d'abord
-    const [bN, bR, bM] = this.bBtns, box = bi.querySelector('.bt');
+    const box = bi.querySelector('.bt');
+    const bN = box.querySelector('[data-a=next]'), bR = box.querySelector('[data-a=retry]'), bM = box.querySelector('[data-a=levels]');
     bN.hidden = !(R.med >= 1 && !dernier);
     bN.classList.toggle('pri', true); bR.classList.toggle('pri', !(R.med >= 1 && !dernier) && !(R.med >= 1 && dernier)); bM.classList.toggle('pri', R.med >= 1 && dernier);
     if (R.med >= 1 && dernier) box.append(bM, bR); else if (R.med >= 1) box.append(bN, bR, bM); else box.append(bR, bM);
@@ -639,40 +741,51 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     if (!this.bilanOuvert || !this.dec) return;
     const D = this.dec, R = this.res, L = this.L, bi = this.bi, nL = this.lignes.length;
     D.t += dt;
-    const PAS = 0.42;
-    this.lignes.forEach((x, i) => {
-      const t = D.t - 0.35 - i * PAS;
-      if (t > 0 && !x.on) { x.on = true; x.el.classList.add('on'); if (x.num && x.v) this.bip(1.6 + i * 0.08); }
-      if (x.num && t > 0) { const k = clamp(t / 0.3, 0, 1); x.el.lastChild.textContent = (x.plus ? '+' : '') + fmt(x.v * k); }
-    });
-    const t0 = 0.45 + nL * PAS, k = clamp((D.t - t0) / 1.4, 0, 1);
-    const v = R.total * (1 - Math.pow(1 - k, 3)), s = bi.querySelector('.s');
-    if (Math.floor(v / 25000) !== D.vuL && k > 0) { D.vuL = Math.floor(v / 25000); s.classList.remove('cl'); void s.offsetWidth; s.classList.add('cl'); }
-    s.textContent = fmt(v);
-    for (let i = 0; i < 3; i++) if (v >= L.obj[i] && !this.meds[i].classList.contains('on')) {
-      this.meds[i].classList.add('on'); this.bip([1, 1.19, 1.5][i]);
-    }
-    if (k >= 1 && !D.fini) {
-      D.fini = true; this.bPret = true;
-      const w = bi.querySelector('.w');
-      if (R.med) w.innerHTML = (R.record ? img('newbest', 'NEW BEST') : '') + `<span>${MED[R.med - 1]} medal</span>`;      // UI-NB3
-      else w.textContent = `Bronze at ${fmt(L.obj[0])}`;
-      if (R.med >= 1 && this.k < N.length - 1 && !this.etaitOuvert) bi.querySelector('.u').textContent = `Unlocked · junction ${pad2(this.k + 2)} · ${N[this.k + 1].nom}`;
-      bi.querySelector('.bt').classList.add('on');
-      if (R.med === 3 && this.sound && this.sound.say) this.sound.say('record', true);
-      // enchaînement automatique (pas en capture image par image, pas avec un pilote d'essai)
-      if (R.med >= 1 && this.k < N.length - 1 && !this.CAP && !this.bot) this.auto = { t: 0 };
+    if (!D.fini) {
+      const PAS = 0.42;
+      this.lignes.forEach((x, i) => {
+        const t = D.t - 0.35 - i * PAS;
+        if (t > 0 && !x.on) { x.on = true; x.el.classList.add('on'); if (D.t < 99 && x.num && x.v) this.bip(1.6 + i * 0.08); }
+        if (x.num && t > 0 && !x.finished) { x.finished = t >= 0.3; const k = clamp(t / 0.3, 0, 1); x.el.lastChild.textContent = (x.plus ? '+' : '') + fmt(x.v * k); }
+      });
+      const t0 = 0.45 + nL * PAS, k = clamp((D.t - t0) / 1.4, 0, 1);
+      const v = R.total * (1 - Math.pow(1 - k, 3)), s = bi.querySelector('.s');
+      if (Math.floor(v / 25000) !== D.vuL && k > 0) { D.vuL = Math.floor(v / 25000); s.classList.remove('cl'); void s.offsetWidth; s.classList.add('cl'); }
+      s.textContent = fmt(v);
+      for (let i = 0; i < 3; i++) if (v >= L.obj[i] && !this.meds[i].classList.contains('on')) {
+        this.meds[i].classList.add('on'); if (D.t < 99) this.bip([1, 1.19, 1.5][i]);
+      }
+      if (k >= 1 && !D.fini) {
+        D.fini = true; this.bPret = true;
+        const w = bi.querySelector('.w');
+        if (R.med) w.innerHTML = (R.record ? img('newbest', 'NEW BEST') : '') + `<span>${MED[R.med - 1]} medal</span>`;      // UI-NB3
+        else w.textContent = R.record ? "Personal best" : "Try again";
+        if (R.unlocked) bi.querySelector('.u').textContent = `Unlocked · junction ${pad2(this.k + 2)} · ${N[this.k + 1].nom}`;
+        bi.querySelector('.bt').classList.add('on');
+        // The voice has already announced the result once, in versBilan.
+        const next = bi.querySelector('.u');
+        if (R.med < 3) {
+          const gap = fmt(L.obj[R.med] - R.total) + ' to ' + MED[R.med];
+          next.textContent = next.textContent ? next.textContent+' · '+gap : gap;
+        } else if (!next.textContent) {
+          const best = this.niv()[L.id]?.s || R.total;
+          next.textContent = R.record && R.previous > 0
+            ? '+' + fmt(R.total-R.previous) + ' personal best' : 'Best · ' + fmt(best);
+        }
+        // enchaînement automatique (pas en capture image par image, pas avec un pilote d'essai)
+        if (R.med >= 1 && this.k < N.length - 1 && !this.CAP && !this.bot) this.auto = { t: 0, bar: bi.querySelector('[data-a=next] .auto') };
+      }
     }
     if (this.auto) {
       this.auto.t += dt;
-      const b = this.bBtns.find(x => x.dataset.a === 'next'), barre = b && b.querySelector('.auto');
-      if (barre) barre.style.width = (clamp(this.auto.t / AUTO, 0, 1) * 100).toFixed(1) + '%';
+      const barre = this.auto.bar;
+      if (barre) barre.style.transform = 'scaleX(' + clamp(this.auto.t / AUTO,0,1).toFixed(3) + ')';
       if (this.auto.t >= AUTO) { this.auto = null; this.agirBilan('next'); }
     }
   };
   P.stopAuto = function () {
     if (!this.auto) return; this.auto = null;
-    const b = this.bBtns.find(x => x.dataset.a === 'next'); if (b) b.querySelector('.auto').style.width = '0';
+    const b = this.bBtns.find(x => x.dataset.a === 'next'); if (b) b.querySelector('.auto').style.transform = 'scaleX(0)';
   };
   P.majBilan = function () { const V = this.bVis(); V.forEach((b, k) => b.classList.toggle('sel', k === this.bI)); };
   P.bougerBilan = function (dk) { const n = this.bVis().length; this.bI = (this.bI + dk + n) % n; this.majBilan(); };
@@ -680,7 +793,7 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     this.stopAuto();
     if (!a) { const b = this.bVis()[this.bI]; a = b ? b.dataset.a : 'retry'; }
     if (a === 'retry') this.aller(this.k);
-    else if (a === 'next') { if (this.ouvert(this.k + 1)) this.aller(Math.min(N.length - 1, this.k + 1)); else this.aller(this.k); }
+    else if (a === 'next' && this.ouvert(this.k + 1)) this.aller(this.k + 1);
     else this.ouvrirChoix();
   };
 
@@ -698,9 +811,11 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     const se = this.se;
     se.querySelector('.tot b').innerHTML = `${medT}<span style="opacity:.4;font-weight:600"> / ${N.length * 3}</span>`;
     se.querySelector('.rail div').style.width = (N.length > 1 ? (dernierOuvert / (N.length - 1)) * 100 : 0) + '%';
+    if (this.bilanOuvert && this.k === N.length - 1 && this.res?.med >= 1) this.selI = this.suggestion();
     if (this.selI < 0 || this.selI >= N.length) this.selI = 0;
-    if (!this.on && !this.selVu) { this.selI = dernierOuvert; this.selVu = true; }
+    if (!this.on && !this.selVu) { this.selI = this.suggestion(); this.selVu = true; }
     this.selOuvert = true; this.majChoix(); se.classList.add('on');
+    se.scrollTop = 0;
   };
   P.fermerChoix = function () { this.selOuvert = false; this.se.classList.remove('on'); };
   P.majChoix = function () {
@@ -710,13 +825,22 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
     se.querySelector('.det .t').innerHTML = `<b>JUNCTION ${pad2(k + 1)}</b> · ${md ? md.nom : ''}`;
     { const n = se.querySelector('.det .n'); if (n.dataset.k !== String(k)) { n.dataset.k = String(k); n.innerHTML = img(titreNiv(L), L.nom); } }      // UI-NB3
     se.querySelector('.det .s').textContent = L.sous || '';
-    se.querySelector('.det .o').innerHTML = L.obj.map((o, i) => `${img(MEDI[i], '')}${fmt(o)}`).join('');      // UI-NB3
-    se.querySelector('.det .bq').textContent = !ouv ? `Locked · bronze on junction ${pad2(k)} to open` : r ? `Best ${fmt(r.s)}` : 'Not driven yet';
+    se.querySelector('.det .o').innerHTML = L.obj.map((o, i) => `${img(MEDI[i], MED[i], i < (r?.m||0) ? 'earned' : '')}${fmt(o)}`).join('');      // UI-NB3
+    se.querySelector('.det .bq').textContent = !ouv ? `Locked · bronze on junction ${pad2(k)} to open` : r
+      ? `Best ${fmt(r.s)} · ${r.m === 3 ? 'Gold secured' : fmt(L.obj[r.m]-r.s) + ' to ' + MED[r.m]}`
+      : 'Earn bronze to unlock the next junction';
+    if (ouv && !r && k===N.length-1) se.querySelector('.det .bq').textContent = 'Final junction';
     const go = se.querySelector('[data-a="go"]');
     go.textContent = ouv ? (r ? 'Drive again' : 'Drive') : 'Locked';
+    go.setAttribute('aria-disabled',String(!ouv));
     go.classList.toggle('pri', ouv); go.classList.toggle('sel', ouv);
   };
-  P.bougerChoix = function (dx) { this.selI = clamp(this.selI + dx, 0, N.length - 1); this.majChoix(); };
+  P.bougerChoix = function (dx, vertical = false) {
+    const pas = vertical && matchMedia('(max-aspect-ratio: 4/3)').matches ? 4 : 1;
+    this.selI = (this.selI + dx * pas + N.length) % N.length;
+    this.majChoix();
+    this.cartes[this.selI].scrollIntoView({block:'nearest',inline:'nearest'});
+  };
   P.allerSi = function (k) {
     if (this.ouvert(k)) { this.aller(k); return; }
     const c = this.cartes[k]; c.classList.remove('non'); void c.offsetWidth; c.classList.add('non');
@@ -742,7 +866,8 @@ export function installerUI(Niveaux, { N, BONUS_BOUM, BONUS }) {
   P.manette = function (edge) {
     if (this.selOuvert) {
       if (edge(0)) this.allerSi(this.selI); if (edge(1) || edge(8)) this.fermerChoix();
-      if (edge(14) || edge(12)) this.bougerChoix(-1); if (edge(15) || edge(13)) this.bougerChoix(1);
+      if (edge(14)) this.bougerChoix(-1); else if (edge(15)) this.bougerChoix(1);
+      else if (edge(12)) this.bougerChoix(-1, true); else if (edge(13)) this.bougerChoix(1, true);
       return true;
     }
     if (this.bilanOuvert) {

@@ -83,7 +83,7 @@ const N = [
       { axe: 'tr-', quoi: 'rdv', t: 'pickup', at: 6, v: 12 }, { axe: 'tr-', quoi: 'rdv', t: 'chargeuse', at: 18, v: 8 }, { axe: 'tr-', quoi: 'rdv', t: 'auto', at: 30, v: 12 },
       { axe: 'face', voie: -1.95, quoi: 'rdv', t: 'auto', at: -20, v: 15 }, { axe: 'face', voie: -1.95, quoi: 'rdv', t: 'fourgon', at: -45, v: 15 },
     ] },
-  { id: 'rond', forme: 'rond', nom: 'TULIP RING', sous: 'a roundabout that never empties', monde: 'polder', depart: 420, voie: 1.95,
+  { id: 'rond', forme: 'rond', nom: 'DOCKSIDE RING', sous: 'a roundabout jammed with dock traffic', monde: 'port', depart: 420, voie: 1.95,
     feux: { bd: 0, tr: 0 }, obj: [90000, 300000, 550000], amb: { nous: 16, face: 13, cross: 0.84 }, engins: 0.2, gar: { dens: 0.41, hors: 60 },
     anneau: { r: 6.3, v: 9.5, n: 9, types: ['auto', 'fourgon', 'auto', 'pickup', 'auto', 'auto', 'fourgon', 'auto', 'pickup'] },
     v: [
@@ -112,7 +112,7 @@ const N = [
       { axe: 'face', voie: -1.95, quoi: 'rdv', t: 'pompiers', at: -6, v: 17 }, { axe: 'face', voie: -1.95, quoi: 'rdv', t: 'auto', at: 16, v: 16 },
       { axe: 'nous', voie: 5.45, quoi: 'lent', t: 'auto', at: 260, v: 12 },
     ] },
-  { id: 'orage', forme: 'face', nom: 'HEAD-ON STORM', sous: 'a truck convoy at full speed, one overtaking', monde: 'sel', depart: 540, voie: 1.95,
+  { id: 'orage', forme: 'face', nom: 'NIGHT CONVOY', sous: 'a truck convoy at full speed, one overtaking', monde: 'neon', depart: 540, voie: 1.95,
     feux: { bd: 2, tr: 0 }, obj: [120000, 250000, 600000], amb: { nous: 22, face: 11, cross: 0.36 }, engins: 0.5, gar: null,
     v: [
       { axe: 'face', voie: -1.95, quoi: 'rdv', t: 'semi', at: 0, v: 24 }, { axe: 'face', voie: -1.95, quoi: 'rdv', t: 'auto', at: 28, v: 24 }, { axe: 'face', voie: -1.95, quoi: 'rdv', t: 'semi', at: 48, v: 24 },
@@ -123,15 +123,13 @@ const N = [
     ] },
 ];
 // <<< NIVEAUX2
-// >>> ROUTES cinq mondes seulement (côte, néon, port, canyon, polder) : le chantier passe sur la côte, les lacets au canyon, le face-à-face
-// sur la digue du polder. Deux niveaux d'un même monde : autre carrefour, autre approche, autre soleil (routes.js, NIV_ROUTES).
 for (const [n, R] of Object.entries(NIV_ROUTES)) {
   const L = N[n - 1]; if (!L) continue;
   L.monde = R.monde; L.j = R.j; L.depart = R.depart;
   if (R.mi) L.mi = 1; else delete L.mi;
 }
 Object.assign(N[6], { sous: 'trucks pull out of the mesa town after the bends' });
-Object.assign(N[7], { nom: 'HEAD-ON DIKE', sous: 'a truck convoy at full speed on the dike, one overtaking' });
+Object.assign(N[7], { nom: 'NIGHT CONVOY', sous: 'a truck convoy at full speed under the skyway, one overtaking' });
 // <<< ROUTES
 // >>> DEMAIN-JEU des carambolages plus gros (que des voitures : les camions d'avant bouchaient les trous, il faut des files plus serrées).
 // Réglé au pilote d'essai sans tête (5 pilotes × 3-4 graines par niveau). Avant → après, pilote « vise » typique :
@@ -148,7 +146,7 @@ Object.assign(N[7], { nom: 'HEAD-ON DIKE', sous: 'a truck convoy at full speed o
   N[1].v = [].concat(file('nous', 1.95, 8), file('nous', 5.45, 7), file('face', -5.45, 8),
     [{ axe: 'nous', voie: 5.45, quoi: 'lent', t: 'auto', at: 260, v: 12 }], rdv('face', -1.95, [10, 17, 24, 31], 13));
   N[1].sous = 'every booth backed up but one, and that one is rushing out';
-  // 5 TULIP RING : l'anneau plus plein et plus vif
+  // 5 DOCKSIDE RING : l'anneau plus plein et plus vif
   N[4].anneau = Object.assign({}, N[4].anneau, { n: 12, v: 13 });
   // 7 SWITCHBACK T : la file arrêtée de la rue bloquait les voitures au rendez-vous derrière elle (elles n'arrivaient jamais) et le feu
   // de la rue était rouge : on enlève la file, la rue a le vert, cinq voitures sortent du village et cinq descendent en face
@@ -156,10 +154,10 @@ Object.assign(N[7], { nom: 'HEAD-ON DIKE', sous: 'a truck convoy at full speed o
   N[6].v = N[6].v.filter(v => v.quoi !== 'rdv' && !(v.axe === 'tr+' && v.quoi === 'file')).concat(
     rdv('tr+', undefined, [1.0, -5.5, -12, -18.5, -25], 9), rdv('face', -1.95, [-6, 1, 8, 16, 23], 16));
   N[6].sous = 'the mesa town pulls out after the bends';
-  // 8 HEAD-ON DIKE : le convoi en rames serrées sur les deux voies d'en face, deux qui doublent sur la nôtre
+  // 8 NIGHT CONVOY : le convoi en rames serrées sur les deux voies d'en face, deux qui doublent sur la nôtre
   N[7].v = N[7].v.filter(v => v.quoi !== 'rdv').concat(
     rdv('face', -1.95, [0, 7, 14, 28, 35, 48, 55, 76, 100], 24), rdv('face', -5.45, [12, 19, 40, 47, 70], 22), rdv('face', 1.95, [18, 25], 26));
-  N[7].sous = 'a convoy at full speed on the dike, two overtaking';
+  N[7].sous = 'a convoy at full speed under the skyway, two overtaking';
   // Médailles recalées sur 160 passages (8 niveaux × 5 pilotes : vise, zigzag, 1.95, 5.45, -1.95 × 4 graines, 9 déc.) :
   // bronze = un vrai choc au carrefour (au-dessus des accrochages en chemin), argent ≈ la médiane, or ≈ les 15-20 % meilleurs.
   const OBJ = [[120000, 400000, 1000000], [200000, 950000, 1100000], [120000, 600000, 900000], [180000, 600000, 1750000],
@@ -275,7 +273,7 @@ const DECOR = {
     w.objet();
   },
   rond(w, S) {
-    // îlot central : disque en marches de gazon bordé de bordures rouges et blanches, massif de tulipes, obélisque ; îlots séparateurs
+    // îlot central : disque en marches de gazon bordé de bordures rouges et blanches, massif, obélisque ; îlots séparateurs
     const R = 3.6;
     for (let i = -3; i <= 3; i++) {
       const s = S + i * 1.05, hw = Math.sqrt(Math.max(0.2, R * R - (i * 1.05) * (i * 1.05)));
@@ -350,7 +348,7 @@ export class Niveaux {
       feu: (j) => (L.feux && !L.mi && j === this.J ? L.feux : null),
       pt: S,      // DOUBLER : le point du niveau (pas de changement de file autour)
       // HORS-DÉCOR : jusqu'où la rue transversale est habillée, de part et d'autre du boulevard (m). Côté ville, passé la première rangée
-      // d'immeubles, c'est un sol nu ; côté mer, la côte et le néon ont une jetée ; le port, le canyon et le polder n'ont rien.
+      // d'immeubles, c'est un sol nu ; côté mer, la côte et le néon ont une jetée ; le port et le canyon n'ont rien.
       decorX: L.monde === 'cote' || L.monde === 'neon' ? [-34, 90] : [-34, 34],
       rng: ra,
       amb: L.amb ? { s0: S + 32, nous: L.amb.nous, face: L.amb.face, trou: [(trou[0] + trou[1]) / 2, (trou[1] - trou[0]) / 2], cross: L.amb.cross,
@@ -667,9 +665,8 @@ export class Niveaux {
     } else if (this.phase === 'elan') {
       if (this.tPhase > 0.6 && this.cdN === 0) { this.cdN = -1; this.cd.classList.remove('on'); }
       const reste = this.S - p.s;
-      this.hud.lastChild.textContent = reste > 0 ? `${Math.round(reste)} m` : '';
       // un accident entre d'autres voitures ne lance le « choc » que près du point du niveau : loin du joueur, il mettait fin au niveau à zéro point
-      if (c.playerDyn || (s.serie && reste < 220)) { this.phase = 'choc'; this.tPhase = 0; this.hud.lastChild.textContent = ''; }
+      if (c.playerDyn || (s.serie && reste < 220)) { this.phase = 'choc'; this.tPhase = 0; }
       else if (reste < -160 || this.tPhase > 26) this.versBilan();
     } else if (this.phase === 'choc') {
       this.tLibre = c.playerDyn || c.fadePhase ? 0 : (this.tLibre || 0) + dtR;
@@ -697,7 +694,7 @@ export class Niveaux {
     if (this.phase === 'bilan') return;
     const s = this.score, c = this.crash;
     if (s.serie) { for (const X of s.serie.autos) this.autos.add(X); s.encaisser(); }
-    this.phase = 'bilan'; this.tPhase = 0; this.hud.lastChild.textContent = '';
+    this.phase = 'bilan'; this.tPhase = 0;
     try { const w = c.world || this.world; c.cam.vueBilan(w ? w.p.s : 0, w ? w.p.d : 0); } catch (e) { /* plan du bilan facultatif */ }
     this.cd.classList.remove('on');
     const pts0 = Math.max(0, Math.round(s.total - (this.total0 || 0)));
@@ -713,10 +710,14 @@ export class Niveaux {
     const L = this.L;
     const med = total >= L.obj[2] ? 3 : total >= L.obj[1] ? 2 : total >= L.obj[0] ? 1 : 0;
     const R = this.res = { pts0, lourds, bonusL, boum, feux, total, med, autos: this.autos.size, tours: P.tours, max: P.max, parType };
+    // Lire la progression juste avant de modifier le profil, même si ce
+    // dernier a été chargé après l’apparition du HUD.
+    R.unlocked = med > 0 && this.k < N.length - 1 && !this.ouvert(this.k + 1);
     // profil : meilleur score et médailles de chaque niveau
     let record = false;
     if (this.partie) {
       const pr = this.partie.p, NV = pr.niveaux || (pr.niveaux = {}), id = L.id, ancien = NV[id];
+      R.previous = ancien?.s || 0;
       if (!ancien || total > ancien.s) { NV[id] = { s: total, m: Math.max(med, ancien ? ancien.m : 0), t: Date.now() }; record = total > 0; }
       else if (med > ancien.m) NV[id].m = med;
       this.partie.sauver();

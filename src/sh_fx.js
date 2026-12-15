@@ -329,17 +329,18 @@ void main(){
 }
 `;
 
-// Pièces détachées : de vraies boîtes, orientées par un quaternion, éclairées face par face.
+// Les pièces du trafic gardent le biais et la force du choc au moment de l'arrachement.
 export const DEB_VS = HEAD + `
 layout(location=0) in vec3 aPos;
-layout(location=1) in vec3 aNrm;
+layout(location=1) in vec4 aNrm;
 layout(location=2) in vec4 iPosH;     // centre, demi-côté x
 layout(location=3) in vec4 iQuat;     // x, y, z, w
 layout(location=4) in vec4 iCol;      // couleur, matière (0 mat, 0,5 tôle peinte, 1 chrome, 2 roue)
 layout(location=5) in vec4 iH;        // demi-côtés y, z ; sorte de pièce
+layout(location=6) in vec4 iFold;     // charge, centre, obliquité, côté
 // >>> EFFETS iH.w : sorte fine d'un éclat (1 morceau de pare-chocs, 2 enjoliveur, 3 optique de feu) ; iCol.a : matière 3 = plastique teinté d'un feu,
 // 4 = pièce calcinée (iCol.r : braise qui rougeoie encore, de 0 à 1)
-flat out float vSub;
+flat out float vSub, vFinish;
 // <<< EFFETS
 uniform mat4 uViewProj;
 out vec3 vN;
@@ -350,10 +351,45 @@ out vec4 vNl;
 vec3 rot(vec4 q, vec3 v){ return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main(){
   vec3 h = vec3(iPosH.w, iH.x, iH.y);
+  if(iH.w<0.0){
+    if(iH.z==5.)h.z=-h.z;
+    else h.x=-h.x;
+  }
+  vFinish=aNrm.w;
   vL = aPos * h;
+  vec3 n=aNrm.xyz/h;
+  if(iFold.x>.001) {
+    float strength=iFold.x, side=iFold.w;
+    if(iH.z==2. || iH.z==3.){
+      // Une nervure oblique et le coin relevé du capot ou de la malle.
+      float u=vL.z*side-.056+vL.x*iFold.z;
+      float rate=iH.z == 2. ? 3.3 : 5.1;
+      float rib=max(0.,1.-abs(u)*rate);
+      float height=strength*(iH.z == 2. ? .172 : .107);
+      float d=-2.*rate*height*rib*sign(u);
+      vL.y+=height*(rib*rib-.22+.77*vL.x*iFold.y);
+      n.x-=n.y*(d*iFold.z+.77*height*iFold.y);
+      n.z-=n.y*d*side;
+    }else if(iH.z==4.){
+      // Le montant et la tôle s'enfoncent ensemble, le bas de porte résiste.
+      float u=vL.y+.066+(vL.z-iFold.y)*iFold.z;
+      float ridge=max(0.,1.-abs(u)*3.18);
+      float edge=max(0.,1.-abs(vL.z-iFold.y)*1.28);
+      float load=.153*strength*side;
+      vL.x-=load*(ridge*ridge*edge-.24);
+      float d=6.36*ridge*edge*sign(u);
+      n.y-=n.x*load*d;
+      n.z-=n.x*load*(d*iFold.z+1.28*ridge*ridge*sign(vL.z-iFold.y)*step(.001,edge));
+    }else if(iH.z==5.){
+      float u=vL.x-iFold.y;
+      float collapse=max(0.,1.-abs(u)*1.47);
+      vL.z-=side*strength*.23*(collapse*collapse-.22);
+      n.x-=n.z*side*strength*.6762*collapse*sign(u);
+    }
+  }
   vec3 wp = iPosH.xyz + rot(iQuat, vL);
-  vN = rot(iQuat, aNrm);
-  vNl = vec4(aNrm, iH.z);
+  vN = rot(iQuat, normalize(n));
+  vNl = vec4(aNrm.xyz, iH.z);
   // >>> EFFETS
   vSub = iH.w;
   // <<< EFFETS
@@ -370,14 +406,16 @@ in vec4 vC;
 in vec3 vL;
 in vec4 vNl;
 // >>> EFFETS
-flat in float vSub;
+flat in float vSub, vFinish;
 // <<< EFFETS
 out vec4 o;
 void main(){
   vec3 n = normalize(vN);
   vec3 toF = vP - uCam;
   float dist = length(toF);
-  vec3 I = toF / dist;
+  vec3 I = toF / max(.001,dist);
+  // Les lèvres déchirées sont visibles des deux côtés.
+  if(dot(n,I)>0.)n=-n;
   float ndl = max(dot(n, uSunDir), 0.0);
   vec3 R = reflect(I, n);
   vec3 env = R.y > 0.0 ? skyBase(R) : vec3(0.10, 0.085, 0.07);
@@ -402,16 +440,28 @@ void main(){
       alb = mix(vec3(0.022, 0.022, 0.024), mix(vec3(0.62, 0.63, 0.65), vec3(0.03), branche * (1.0 - smoothstep(0.15, 0.19, r)) * 0.85), jante);
       mat = jante > 0.5 ? 0.9 : 0.0;
     } else { alb = vec3(0.020, 0.020, 0.022) * (0.75 + 0.25 * step(0.5, fract(vL.x * 38.0 + sin(th * 12.0) * 0.25))); mat = 0.0; }
-  } else if (vNl.w > 3.5 && vNl.w < 4.5) {
-    // portière : la vitre en haut, sombre et brillante
-    if (vL.y > 0.10 && abs(vL.z) < 0.46) { alb = vec3(0.02, 0.03, 0.035); mat = 0.6; }
   }
+  float scuff=texture(uGrain,vL.xz*.87+vL.y*vec2(.7,.27)).a;
+  if(vFinish==1.){alb=vec3(.019,.017,.016);mat=0.;}
+  if(vFinish==2.){alb=vec3(.171,.16,.14);mat=.47;}
+  if(vFinish==3.){alb=vec3(.62,.63,.64);mat=1.;}
+  if(vFinish==4.){alb=vec3(.035,.069,.082);mat=.56;}
+  if(vFinish==5.){alb=vec3(.44,.42,.39);mat=.84;}
+  if(vFinish==6.){alb=mix(alb*.069,vec3(.036,.038,.04),.85);mat=.13;}
+  if(vFinish==7.){alb=vec3(.004);mat=.04;}
+  if(vNl.w>=2.0 && vFinish==0.){
+    float scratch=smoothstep(.70,.87,scuff)*smoothstep(.35,.94,max(abs(vL.y)*2.,abs(vL.z)*1.7));
+    alb=mix(alb,vec3(.305,.285,.25),scratch*.66);
+  }
+  alb*=.83+.33*scuff;
   vec3 dif = alb * (ambient(n) + SUN_E * ndl);
   vec3 col;
   if (mat > 0.75) col = env * alb * 1.5 + SUN_E * spec * 6.0;                      // chrome
   else if (mat > 0.25) col = dif + env * (0.05 + 0.5 * fr) + SUN_E * spec * 1.2;   // tôle peinte, vernie
   else col = dif * (0.8 + 0.2 * vnoise(vL.xz * 40.0));                              // plastique mat, gomme
   // >>> EFFETS
+  if(vFinish==4.)col+=env*(.16+.49*fr)+SUN_E*spec*1.43;
+  if(vFinish==2. || vFinish==5.)col+=env*.081;
   if (vC.a > 3.5) {
     // pièce calcinée : noire de suie, avec des braises qui rougeoient tant qu'elle brûle
     float g = vnoise(vL.xz * 70.0 + vL.y * 43.0 + uTime * 0.6), br = smoothstep(0.58, 0.85, g) * vC.r;
@@ -420,6 +470,18 @@ void main(){
     // optique de feu : plastique teinté, brillant, qui s'allume quand le soleil le traverse
     float tr = pow(max(dot(I, uSunDir), 0.0), 2.0);
     col = vC.rgb * (ambient(n) * 1.5 + SUN_E * (0.25 + 0.7 * ndl + 0.9 * tr)) + env * (0.04 + 0.4 * fr) + SUN_E * spec * 3.0;
+  }
+  if(vC.a<3.5){
+    col += strikeLight(vP,n,-I)*(.12+1.03*mat);
+    ${MONDE.id==='neon'||MONDE.id==='port'?`
+    if(mat>.2 && dist<39.){
+      // Reflet fugitif des rampes dans les bords chromés en rotation.
+      vec2 coord=vP.xz+uOriginXZ;
+      float street=.5+.5*cos(dot(coord,vec2(.392699,.19635)));
+      float strip=1.-smoothstep(.024,.173,abs(R.y-.19+.18*street));
+      col+=${MONDE.id==='port'?'mix(vec3(.29,.41,.51),vec3(.93,.59,.31),street)':'mix(vec3(.066,.49,.81),vec3(.97,.061,.31),street)'}*
+        mat*(.16+fr)*strip*(1.-smoothstep(22.,39.,dist));
+    }`:''}
   }
   // <<< EFFETS
   o = enc(applyHaze(col, I, dist), 1.0);

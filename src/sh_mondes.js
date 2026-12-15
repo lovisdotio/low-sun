@@ -1,3 +1,4 @@
+import {STONE} from './sh_stone.js';
 // >>> MONDES
 // Les trois nouveaux mondes, côté GLSL. Chaque fonction adapte*() prend le source d'origine d'un shader et le rend tel quel pour la
 // côte ; pour un autre monde, elle remplace des morceaux précis (ciel, brume, lumière, matières, styles de boîtes, arbres).
@@ -12,8 +13,8 @@ precision highp sampler2D;
 
 import { transverse } from './sh_driveplus.js';
 const ID = MONDE.id;
-// >>> ENV-A mondes enrichis par ENV-A (port, canyon, polder, neon)
-const ENV_A = ['port', 'canyon', 'polder', 'neon'].includes(ID);
+// >>> ENV-A mondes enrichis par ENV-A (port, canyon, neon)
+const ENV_A = ['port', 'canyon', 'neon'].includes(ID);
 // <<< ENV-A
 const f1 = (x) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 function rep(src, a, b, nom) {
@@ -26,7 +27,6 @@ function rep(src, a, b, nom) {
 // ---------------------------------------------------------------------------------------------------------------------
 const PROTOS = `
 vec3 skyBase(vec3 d);
-vec3 skyFull(vec3 d);
 vec3 hazeColor(vec3 v);
 vec3 applyHaze(vec3 col, vec3 toFrag, float dist);
 vec3 ambient(vec3 n);
@@ -65,6 +65,7 @@ float crete(vec2 dz, float sc, float off, float sharp){
 // ---------------------------------------------------------------------------------------------------------------------
 const NEON_CIEL = `
 vec3 villeLoin(vec3 d, out float m){
+  if(d.y>.083){m=0.;return vec3(0.);}
   vec2 dz = normalize(d.xz + vec2(1e-5));
   float a = atan(dz.x, dz.y);
   float x = a * 70.0, id = floor(x), f = fract(x);
@@ -120,41 +121,18 @@ vec3 skyBase(vec3 d){
   float m; vec3 v = villeLoin(d, m);
   return mix(c, v, m);
 }
-vec3 skyFull(vec3 d){
-  vec3 c = skyBase(d);
-  if (d.y > 0.0) {
-    // étoiles
-    vec3 q = d * 420.0, cell = floor(q);
-    float st = hash21(cell.xz + cell.y * 17.0);
-    c += vec3(0.8, 0.85, 1.0) * step(0.9975, st) * smoothstep(0.03, 0.2, d.y) * (0.6 + 0.4 * sin(uTime * 2.0 + st * 60.0)) * 0.35;
-    // nuages fins éclairés par la ville, par en dessous
-    vec2 uv = d.xz / (d.y + 0.20) * 0.75 + vec2(uTime * 0.002, 3.7);
-    float n = fbm(uv * 1.2) + (fbm(uv * 4.5) - 0.5) * 0.3;
-    float cov = smoothstep(0.52, 0.70, n) * smoothstep(0.0, 0.08, d.y);
-    c = mix(c, vec3(0.050, 0.026, 0.050) * (1.0 + 1.2 * exp(-d.y * 8.0)), cov * 0.85);
-    // >>> ENV-A projecteurs qui balaient le ciel, nuages bas teintés par la ville, avion qui clignote
-    c += projecteurs(d) * (1.0 - cov * 0.5);
-    c += vec3(0.20, 0.05, 0.16) * cov * exp(-d.y * 6.0) * (0.7 + 0.3 * sin(uTime * 0.3 + uv.x));
-    c += avion(d);
-    // <<< ENV-A
-    // la lune
-    float mu = dot(d, uSunDir);
-    c += vec3(2.6, 2.7, 2.9) * smoothstep(0.99985, 0.99992, mu) * uSunDisk * (0.85 + 0.15 * vnoise(d.xy * 4000.0));
-  }
-  return c;
-}
 vec3 hazeColor(vec3 v){
   float m; vec3 c = villeLoin(v, m);
-  vec3 h = vec3(0.050, 0.026, 0.048) + vec3(0.060, 0.030, 0.012) * exp(-max(v.y, 0.0) * 20.0);
+  vec3 h = vec3(.021,.032,.047) + vec3(0.060, 0.030, 0.012) * exp(-max(v.y, 0.0) * 20.0);
   return v.y > -0.02 ? mix(h, c, m) : h;
 }
 vec3 applyHaze(vec3 col, vec3 toFrag, float dist){
   float f = min(1.0 - exp(-dist * 0.0013), 0.94);
-  vec3 h = vec3(0.050, 0.026, 0.048) + vec3(0.060, 0.030, 0.012) * exp(-max(toFrag.y, 0.0) * 20.0);
+  vec3 h = vec3(.021,.032,.047) + vec3(0.060, 0.030, 0.012) * exp(-max(toFrag.y, 0.0) * 20.0);
   return mix(col, h, f);
 }
 vec3 ambient(vec3 n){
-  return mix(vec3(0.045, 0.030, 0.040), vec3(0.045, 0.052, 0.090), n.y * 0.5 + 0.5);
+  return mix(vec3(.051,.035,.03), vec3(.047,.061,.086), n.y * 0.5 + 0.5);
 }
 // Lumière artificielle : lampadaires au sodium des deux côtés, vitrines et néons sur le trottoir de gauche, bandes sous la voie express.
 vec3 lampe(vec3 P, vec3 L, vec3 N, float k){ vec3 v = L - P; float r2 = dot(v, v); return vec3(max(dot(N, v * inversesqrt(r2)), 0.0) * k / (r2 + 2.0)); }
@@ -232,7 +210,9 @@ void main(){
     // bande podotactile au bord, rail lumineux au pied du quai
     alb = mix(alb, vec3(0.22, 0.18, 0.06), (1.0 - smoothstep(8.5, 8.6, d)) * step(8.1, d) * 0.8);
     alb = mix(alb, vec3(0.16, 0.15, 0.14), smoothstep(32.6, 32.7, d));` : ''}
-    float fq0 = fbm(vec2(d, s) * 0.18), flaque = smoothstep(0.55, 0.70, fq0);      // SOL : fq0 gardé
+    vec4 pool=texture(uRelief,vec2(d,s)*.057);
+    float fq0=.93*pool.r+.12*pool.g-.17*joint;
+    float flaque=smoothstep(.551,.617,fq0);      // SOL : fq0 gardé
     // >>> SOL trottoir de la ville : joints encrassés et dalles fendues, chewing-gums écrasés, coulures sous les vitrines, bord de
     // flaque plus sombre (sol mouillé autour), et les flaques renvoient un peu plus la ville
     { float net = 1.0 - sat(max(fwd, fws) * 5.0);
@@ -271,12 +251,46 @@ void main(){
   float ndl = max(dot(Ng, uSunDir), 0.0);
   ${cote > 0 ? 'float sousPont = smoothstep(12.6, 13.4, d) * (1.0 - smoothstep(26.6, 27.4, d)) * step(y, 9.0);' : 'float sousPont = 0.0;'}
   vec3 col = alb * (SUN_E * ndl * vis * visH * (1.0 - sousPont) + ambient(Ng) * (0.55 + 0.45 * visH) + eclairage(s, d, y, Ng, vSDT.z));
-  // dalles mouillées : reflet du ciel et de la ville
-  vec3 R = reflect(I, Ng); R.y = abs(R.y);
+  col*=1.-.45*streetShade(vPos);
+  // Les joints cassent le reflet sur les dalles, l'eau calme le conserve.
+  vec2 grad=texture(uGrain,vec2(s*.376,d*.217)).gb-.5;
+  vec3 R=reflect(I,normalize(Ng+vec3(grad.x,0.,grad.y)*(.154-.131*gloss)));
+  R.y=abs(R.y);
   float F = (0.02 + 0.5 * pow(1.0 - max(dot(Ng, V), 0.0), 4.0)) * gloss /* >>> SOL flaques un peu plus miroir */ + 0.10 * smoothstep(0.85, 0.9, gloss) * step(7.97, a) /* <<< SOL */;
   vec3 Rr = versRoute(R, vSDT.z);
   vec3 env = ${cote > 0 ? 'skyBase(R)' : 'mix(skyBase(R), refletVille(s, d, Rr), smoothstep(0.0, -0.3, Rr.x))'};
   col += env * F;
+  ${cote > 0 ? `
+  if(Ng.y>.7 && d>=8. && d<31. && dist<107.){
+    // Les deux rampes de la voie express se retrouvent dans les flaques.
+    vec2 ray=vec2(Rr.z,Rr.x)/max(R.y,.054);
+    vec2 pos=vec2(s,d)+ray*9.84;
+    vec2 delta=vec2(abs(mod(pos.x+5.,10.)-5.),abs(abs(pos.y-20.)-4.));
+    float poolLight=1./(1.+.82*delta.x*delta.x+1.97*delta.y*delta.y);
+    float down=1./(1.+.24*pow(abs(mod(s+5.,10.)-5.),2.)+.25*pow(abs(abs(d-20.)-4.),2.));
+    float strip=1.-smoothstep(.04,.68,abs(pos.y-12.96));
+    // Papier ambré sous le tablier. Réflexion sur le plan d'eau de
+    // la dalle, interrompue par ses joints et par les grandes traversées.
+    float arc=abs(mod(s,32.)-16.);
+    vec2 q=vec2(s,d)+ray*(7.04-1.74*sin(arc*.098175));
+    float hot=1.-smoothstep(.13,.82,abs(q.y-17.15));
+    hot*=.34+.66*pow(abs(cos((q.x-1.33)*1.178097)),6.);
+    float local=1./(1.+.32*pow(abs(d-16.),2.)+.22*arc*arc);
+    float dim=1.-smoothstep(66.,107.,dist);
+    col+=vec3(.96,.164,.039)*dim*(hot*F*.64+local*.21);
+    col+=dim*(vec3(.31,.65,.96)*(poolLight*F*1.32+.057*down)+vec3(.83,.038,.29)*strip*F);
+  }` : ''}
+  if (uSunDisk>.5 && dist<42. && Ng.y>.6 && d< -7.8){
+    // La lumière qui s'étale sur les dalles suit l'angle du regard.
+    vec4 salt=texture(uGrain,vec2(s*.36,d*.74))-.5;
+    float depth=max(0.,d+14.2);
+    float streak=.31+max(0.,.38+salt.r+.81*salt.a);
+    float trail=1.-smoothstep(.43,1.72,abs(mod(s+depth*Rr.z+salt.g*.71,3.25)-1.625));
+    float cold=smoothstep(.48,.73,hash11(floor((s+depth*Rr.z)/13.)));
+    vec3 lit=mix(vec3(.59,.17,.029),mix(vec3(.84,.038,.23),vec3(.027,.365,.75),cold),trail);
+    col+=lit*exp(-depth*.32)*streak*(.091+F*2.94)*gloss*(1.-smoothstep(26.,42.,dist));
+  }
+  col+=strikeLight(vPos,Ng,V,gloss)*(.21+.46*gloss);
   o = enc(applyHaze(col, I, dist), 1.0);
 }
 `;
@@ -501,6 +515,7 @@ void main(){
 // ---------------------------------------------------------------------------------------------------------------------
 const CANYON_CIEL = `
 vec3 mesas(vec3 d, vec3 fond, out float m){
+  if(d.y>.055){m=0.;return fond;}
   vec2 dz = normalize(d.xz + vec2(1e-5));
   m = 0.0;
   vec3 c = fond;
@@ -526,11 +541,12 @@ vec3 mesas(vec3 d, vec3 fond, out float m){
 vec3 skyBase(vec3 d){
   float mu = max(dot(d, uSunDir), 0.0);
   float y = max(d.y, 0.0);
-  vec3 c = mix(vec3(0.95, 0.52, 0.34), vec3(0.16, 0.24, 0.42), 1.0 - exp(-y * 3.6));
+  vec3 c = mix(vec3(0.90, 0.54, 0.41), vec3(0.085, 0.23, 0.43), 1.0 - exp(-y * 5.1));
   c = mix(c, vec3(0.55, 0.30, 0.40), exp(-y * 9.0) * (1.0 - pow(mu, 2.0)) * 0.5);
   c += vec3(1.7, 1.0, 0.5) * pow(mu, 7.0) + vec3(7.0, 3.9, 1.7) * pow(mu, 50.0) + vec3(30.0, 20.0, 9.0) * pow(mu, 400.0);
   float m; vec3 s = mesas(d, c, m);
   c = mix(c, s, m);
+  if(d.y>.068 || d.y<-.004)return c;
   // >>> ENV-A tourbillons de poussière qui montent de la plaine, au loin, et dérivent lentement
   { vec2 dz = normalize(d.xz + vec2(1e-5)); float az = atan(dz.x, dz.y);
     for (int i = 0; i < 3; i++) {
@@ -546,43 +562,9 @@ vec3 skyBase(vec3 d){
   // <<< ENV-A
   return c;
 }
-vec3 skyFull(vec3 d){
-  vec3 c = skyBase(d);
-  if (d.y > 0.0) {
-    float m; mesas(d, c, m);
-    float mu = max(dot(d, uSunDir), 0.0);
-    vec2 uv = d.xz / (d.y + 0.18) * 0.55 + vec2(uTime * 0.003, 7.1);
-    vec2 wv = vec2(fbm2(uv * 0.5), fbm2(uv * 0.5 + 9.0)) - 0.5;
-    vec2 q = uv * vec2(0.6, 2.2) + wv * 1.2;
-    float n = fbm(q) + (fbm(uv * 4.0 + wv * 2.0) - 0.5) * 0.3;
-    float cov = smoothstep(0.56, 0.72, n) * smoothstep(0.03, 0.12, d.y) * (1.0 - m);
-    vec3 lit = vec3(1.6, 0.75, 0.42) + vec3(5.0, 2.8, 1.2) * pow(mu, 8.0);
-    vec3 dark = vec3(0.30, 0.18, 0.26);
-    float nl = fbm(q + normalize(uSunDir.xz) * 0.1);
-    c = mix(c, mix(dark, lit, sat(0.45 + (n - nl) * 4.0)), cov * 0.92);
-    c += vec3(80.0, 52.0, 26.0) * smoothstep(0.99986, 0.99995, dot(d, uSunDir)) * uSunDisk * (1.0 - m);
-    // >>> ENV-A voiles de cirrus étirés, très hauts, en feu près du soleil ; rais du soleil qui percent les nuages
-    { vec2 uc = d.xz / (d.y + 0.05) * 0.18 + vec2(uTime * 0.002, 2.0);
-      float ci = fbm(uc * vec2(0.5, 5.0) + fbm(uc * 1.5) * 1.5);
-      float cc = smoothstep(0.55, 0.85, ci) * smoothstep(0.06, 0.25, d.y) * (1.0 - m) * (1.0 - cov);
-      c = mix(c, vec3(1.3, 0.62, 0.38) + vec3(4.0, 2.0, 0.8) * pow(mu, 10.0), cc * 0.55); }
-    c += vec3(1.4, 0.75, 0.32) * rais(d, 4.0) * pow(mu, 6.0) * 0.6 * (1.0 - m);
-    // un avion de ligne très haut et sa traînée de condensation, rose dans le couchant
-    { float ta = uTime * 0.006 + 0.4; vec2 dz = normalize(d.xz + vec2(1e-5));
-      vec2 b = vec2(sin(ta * 6.2832), cos(ta * 6.2832)), n2 = vec2(-b.y, b.x);
-      float el = 0.30, x = dot(dz, n2), al = dot(dz, b);
-      float tr = d.y - el + x * 0.10;
-      float wtr = 0.0010 + max(-x, 0.0) * 0.012;
-      float trail = (1.0 - smoothstep(0.0, wtr, abs(tr))) * smoothstep(0.0, -0.002, x) * (1.0 - smoothstep(0.08, 0.45, -x)) * step(0.0, al);
-      c = mix(c, vec3(1.6, 1.0, 0.85), trail * 0.65 * (1.0 - smoothstep(0.1, 0.45, -x) * 0.6));
-      c += vec3(2.0, 1.8, 1.6) * (1.0 - smoothstep(0.0, 0.0012, length(vec2(x, tr)))) * step(0.0, al); }
-    // <<< ENV-A
-  }
-  return c;
-}
 vec3 hazeColor(vec3 v){
   float mu = max(dot(v, uSunDir), 0.0);
-  vec3 c = vec3(0.62, 0.40, 0.34) + vec3(0.8, 0.45, 0.20) * pow(mu, 8.0) + vec3(1.6, 0.9, 0.4) * pow(mu, 60.0);
+  vec3 c = vec3(0.46, 0.36, 0.37) + vec3(0.73, 0.39, 0.19) * pow(mu, 8.0) + vec3(1.6, 0.9, 0.4) * pow(mu, 60.0);
   float m; vec3 s = mesas(v, c, m);
   return v.y > -0.02 ? mix(c, s, m) : c;
 }
@@ -592,12 +574,12 @@ vec3 applyHaze(vec3 col, vec3 toFrag, float dist){
   // >>> ENV-A poussière dorée : rais du soleil dans la brume, un peu plus de voile au ras du sol
   float rr = rais(toFrag, 4.0);
   f = min(f + 0.10 * (1.0 - exp(-dist * 0.004)) * pow(mu, 3.0) * (0.4 + rr), 0.95);
-  vec3 h = vec3(0.62, 0.40, 0.34) + vec3(0.8, 0.45, 0.20) * pow(mu, 8.0) + vec3(1.6, 0.9, 0.4) * pow(mu, 60.0) + vec3(1.2, 0.65, 0.25) * rr * pow(mu, 5.0) * 0.55;
+  vec3 h = vec3(0.46, 0.36, 0.37) + vec3(0.73, 0.39, 0.19) * pow(mu, 8.0) + vec3(1.6, 0.9, 0.4) * pow(mu, 60.0) + vec3(1.2, 0.65, 0.25) * rr * pow(mu, 5.0) * 0.55;
   return mix(col, h, f);
   // <<< ENV-A
 }
 vec3 ambient(vec3 n){
-  return mix(vec3(0.30, 0.17, 0.11), vec3(0.24, 0.24, 0.34), n.y * 0.5 + 0.5);
+  return mix(vec3(.31,.205,.149), vec3(.305,.335,.41), n.y * 0.5 + 0.5);
 }
 vec3 eclairage(float s, float d, float y, vec3 N, float th){ return vec3(0.0); }
 `;
@@ -607,6 +589,7 @@ in vec3 vPos;
 in vec3 vSDT;
 out vec4 o;
 %COMMON%
+${STONE}
 void main(){
   float s = vSDT.x, d = vSDT.y;
   vec3 toF = vPos - uCam;
@@ -638,97 +621,90 @@ void main(){
     // <<< SOL
   } else {
     float pente = 1.0 - smoothstep(0.55, 0.85, Ng.y);
-    // sable : rides de vent, cailloux, croûte craquelée, touffes sèches
-    float pat = fbm(p * 0.06), pat2 = fbm(p * 0.25 + 4.0);
-    vec3 sable = mix(vec3(0.58, 0.34, 0.20), vec3(0.70, 0.46, 0.28), pat) * (0.85 + 0.3 * pat2);
-    float ride = sin(dot(p, vec2(1.9, 0.7)) * 2.2 + fbm(p * 0.4) * 6.0) * 0.5 + 0.5;
-    sable *= 0.92 + 0.10 * ride * (1.0 - far);
-    // >>> SOL teintes du sable : plaques de caliche pâle, sable rouge ferreux, pavage de désert (gravier sombre) ; cailloux semés sur
-    // une maille tournée, centre et taille tirés au hasard, de trois couleurs, avec leur ombre de contact
-    sable = mix(sable, vec3(0.78, 0.60, 0.45) * (0.9 + 0.2 * pat2), smoothstep(0.58, 0.75, fbm2(RS * p * 0.09 + 21.0)) * 0.55);
-    sable = mix(sable, vec3(0.52, 0.22, 0.12) * (0.9 + 0.2 * pat2), smoothstep(0.60, 0.80, fbm2(RT2 * p * 0.05 + 8.0)) * 0.45);
-    float pav = smoothstep(0.55, 0.72, fbm2(RT2 * p * 0.11 + 31.0));
-    float caillou = 0.0;
-    { vec2 cp = RS * p * 2.6; vec3 ch = hash32(floor(cp) + 5.0);
-      vec2 cq = fract(cp) - 0.25 - 0.5 * ch.xy;
-      float rr = 0.04 + 0.14 * pow(fract(ch.z * 7.0), 2.0);
-      float cd = length(cq * vec2(1.0, 1.0 + 0.6 * ch.y)) + 0.04 * (vnoise(cq * 30.0 + ch.xy * 9.0) - 0.5);
-      float on = step(1.0 - (0.05 + 0.45 * pav), fract(ch.z * 13.0 + ch.x));
-      caillou = (1.0 - smoothstep(rr, rr + 0.03 + max(fwd, fws) * 2.6, cd)) * on * net;
-      float omb = (1.0 - smoothstep(rr, rr * 1.3 + 0.02, cd)) * on * net;
-      vec3 cc = ch.x < 0.4 ? vec3(0.30, 0.15, 0.09) : ch.x < 0.75 ? vec3(0.20, 0.17, 0.15) : vec3(0.62, 0.52, 0.42);
-      sable *= 1.0 - 0.22 * omb * (1.0 - caillou);
-      sable = mix(sable, mix(sable, cc, 0.75) * (0.8 + 0.4 * vnoise(cq * 20.0 + 3.0)), caillou * 0.85); }
-    // gros cailloux et blocs épars, visibles de haut
-    { vec2 cp = RT2 * p * 0.55; vec3 ch = hash32(floor(cp) + 71.0);
-      vec2 cq = (fract(cp) - 0.35 - 0.3 * ch.xy) / 0.55;
-      float rr = 0.12 + 0.22 * ch.z * ch.z;
-      float cd = length(cq * vec2(1.0, 1.3)) + 0.12 * (vnoise(cq * 6.0 + ch.xy * 17.0) - 0.5);
-      float on = step(0.88, hash21(floor(cp) + 2.0));
-      float bl = (1.0 - smoothstep(rr, rr + 0.03 + max(fwd, fws) * 2.0, cd)) * on;
-      sable *= 1.0 - 0.35 * (1.0 - smoothstep(rr, rr * 1.5 + 0.05, cd)) * on * (1.0 - bl);
-      sable = mix(sable, mix(vec3(0.36, 0.16, 0.09), vec3(0.55, 0.36, 0.24), vnoise(cq * 8.0)) * (0.75 + 0.35 * fin), bl); }
-    // ornières de 4x4 dans le sable, le long de la route, par tronçons
-    { float ox = a - 13.0 - 3.5 * sin(s * 0.013 + step(0.0, d) * 2.0) - 1.5 * sin(s * 0.041);
-      float orn = (1.0 - smoothstep(0.12, 0.22 + fwd, abs(abs(ox) - 0.85))) * smoothstep(0.35, 0.6, vnoise(vec2(s * 0.02, d > 0.0 ? 3.0 : 9.0)));
-      sable = mix(sable, sable * vec3(0.80, 0.76, 0.74), orn * 0.8); }
-    // <<< SOL
-    float crou = smoothstep(0.62, 0.72, fbm(p * 0.12 + 9.0));
-    float cr = 1.0 - smoothstep(0.0, 0.06, abs(vnoise(p * 1.6) - 0.5));
-    sable = mix(sable, sable * 0.80, crou * cr * (1.0 - far));
-    float touffe = step(0.965, hash21(floor(RT2 * p * 1.1) + 3.0)) * (1.0 - far);      // SOL : maille tournée
-    sable = mix(sable, vec3(0.20, 0.17, 0.09), touffe * 0.8 * (1.0 - smoothstep(0.25, 0.42, length(fract(RT2 * p * 1.1) - 0.5 - 0.2 * (hash32(floor(RT2 * p * 1.1)).xy - 0.5)))));
-    // >>> ENV-A grandes plaques de terre rouge et de sable pâle, broussailles qui restent visibles au loin, ombres de ravines
-    sable *= 0.78 + 0.38 * fbm(p * 0.012 + 3.0);
-    sable = mix(sable, vec3(0.40, 0.17, 0.09), smoothstep(0.55, 0.78, fbm(p * 0.025 + 1.0)) * 0.55);
-    // >>> SOL broussailles : maille tournée, taille et contour irréguliers, cœur sec plus clair, ombre portée décalée (avant : des
-    // pastilles rondes alignées sur une grille)
-    { vec2 bp = RS * p * 0.40; vec2 bc = floor(bp); vec3 bh = hash32(bc + 17.0);
-      vec2 bq = (fract(bp) - 0.4 - 0.2 * bh.xy) / 0.40;
-      float rr = 0.30 + 0.35 * bh.z;
-      float bd = length(bq) + 0.30 * rr * (vnoise(bq * 3.0 / rr + bh.xy * 40.0) - 0.5) + 0.10 * rr * (vnoise(bq * 11.0) - 0.5) * net;
-      float on = step(0.84, hash21(bc + 5.0));
-      float br = (1.0 - smoothstep(rr * 0.7, rr + max(fwd, fws) * 2.0, bd)) * on;
-      float om = (1.0 - smoothstep(rr * 0.5, rr * 1.1, length(bq + vec2(0.30, 0.20) * rr))) * on * (1.0 - br);
-      sable *= 1.0 - 0.35 * om;
-      float br2 = vnoise(bq * 14.0 + 2.0);
-      vec3 bcol = mix(vec3(0.10, 0.09, 0.05), vec3(0.34, 0.31, 0.20), sat(0.25 + 0.75 * br2 * (1.0 - bd / rr) * net + 0.2 * far));
-      sable = mix(sable, bcol, mix(br, 0.05, far) * 0.9); }
-    // <<< SOL
-    sable *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.05, abs(vnoise(p * 0.05 + 4.0) - 0.5))) * smoothstep(20.0, 60.0, a);
-    // <<< ENV-A
-    // grès en strates : rouges, orangés, crème ; vernis du désert en coulures ; corniches
-    float w = fbm(vec2(s * 0.03, y * 0.06));
-    float st = y * 0.31 + w * 4.5 + vnoise(vec2(s * 0.01, y * 0.05)) * 1.5;
-    float bande = fract(st), idb = floor(st);
-    vec3 gres = mix(vec3(0.36, 0.12, 0.06), vec3(0.56, 0.25, 0.12), hash11(idb * 3.1));
-    gres = mix(gres, vec3(0.62, 0.42, 0.28), step(0.88, hash11(idb * 7.7)) * 0.7);
-    gres *= 0.82 + 0.25 * smoothstep(0.0, 0.15, bande) * (1.0 - smoothstep(0.85, 1.0, bande));
-    float cannel = vnoise(vec2(s * 0.22 + d * 0.05, y * 0.015)) * 0.6 + vnoise(vec2(s * 0.9 + d * 0.2, y * 0.05)) * 0.4;
-    gres *= 0.72 + 0.42 * cannel;
-    // DrivePlus · iron oxide seams and wind-worn beds catch a narrow rim.
-    if (pente>0.08 && uSunDisk>0.5) {
-      float ridge=fract(st*3.0+cannel*0.39);
-      float ledge=smoothstep(0.025,0.085,ridge)*(1.0-smoothstep(0.085,0.19,ridge));
-      float cut=1.0-smoothstep(0.0,0.075,abs(ridge-0.93));
-      float fluting=smoothstep(0.50,0.74,cannel);
-      gres*=(1.0+pente*(1.0-far)*(0.41*ledge-0.30*cut));
-      gres=mix(gres,gres*vec3(1.23,0.74,0.62),fluting*pente*0.63);
+    vec3 sable=vec3(0.);
+    if(pente<.999){
+      // sable : rides de vent, cailloux, croûte craquelée, touffes sèches
+      vec4 minerals=texture(uRelief,RS*p*.026);
+      vec4 crust=texture(uRelief,RT2*p*.116+.008*(minerals.rg-.5));
+      float pat=minerals.g,pat2=crust.g;
+      sable = mix(vec3(0.58, 0.34, 0.20), vec3(0.70, 0.46, 0.28), pat) * (0.85 + 0.3 * pat2);
+      float ride = sin(dot(p, vec2(1.9, 0.7)) * 2.2 + crust.r * 6.0) * 0.5 + 0.5;
+      sable *= 0.92 + 0.10 * ride * (1.0 - far);
+      // >>> SOL teintes du sable : plaques de caliche pâle, sable rouge ferreux, pavage de désert (gravier sombre) ; cailloux semés sur
+      // une maille tournée, centre et taille tirés au hasard, de trois couleurs, avec leur ombre de contact
+      sable = mix(sable, vec3(0.78, 0.60, 0.45) * (0.9 + 0.2 * pat2), smoothstep(0.58, 0.75, minerals.r) * 0.55);
+      sable = mix(sable, vec3(0.52, 0.22, 0.12) * (0.9 + 0.2 * pat2), smoothstep(0.60, 0.80, minerals.a) * 0.45);
+      float pav = smoothstep(0.55, 0.72, crust.r);
+      float caillou = 0.0;
+      { vec2 cp = RS * p * 2.6; vec3 ch = hash32(floor(cp) + 5.0);
+        vec2 cq = fract(cp) - 0.25 - 0.5 * ch.xy;
+        float rr = 0.04 + 0.14 * pow(fract(ch.z * 7.0), 2.0);
+        float cd = length(cq * vec2(1.0, 1.0 + 0.6 * ch.y)) + 0.04 * (vnoise(cq * 30.0 + ch.xy * 9.0) - 0.5);
+        float on = step(1.0 - (0.05 + 0.45 * pav), fract(ch.z * 13.0 + ch.x));
+        caillou = (1.0 - smoothstep(rr, rr + 0.03 + max(fwd, fws) * 2.6, cd)) * on * net;
+        float omb = (1.0 - smoothstep(rr, rr * 1.3 + 0.02, cd)) * on * net;
+        vec3 cc = ch.x < 0.4 ? vec3(0.30, 0.15, 0.09) : ch.x < 0.75 ? vec3(0.20, 0.17, 0.15) : vec3(0.62, 0.52, 0.42);
+        sable *= 1.0 - 0.22 * omb * (1.0 - caillou);
+        sable = mix(sable, mix(sable, cc, 0.75) * (0.8 + 0.4 * vnoise(cq * 20.0 + 3.0)), caillou * 0.85); }
+      // gros cailloux et blocs épars, visibles de haut
+      { vec2 cp = RT2 * p * 0.55; vec3 ch = hash32(floor(cp) + 71.0);
+        vec2 cq = (fract(cp) - 0.35 - 0.3 * ch.xy) / 0.55;
+        float rr = 0.044 + 0.116 * ch.z * ch.z;
+        float cd = length(cq * vec2(1.0, 1.3)) + 0.12 * (vnoise(cq * 6.0 + ch.xy * 17.0) - 0.5);
+        float on = step(0.88, hash21(floor(cp) + 2.0));
+        float bl = (1.0 - smoothstep(rr, rr + 0.03 + max(fwd, fws) * 2.0, cd)) * on;
+        sable *= 1.0 - 0.16 * (1.0 - smoothstep(rr, rr * 1.5 + 0.05, cd)) * on * (1.0 - bl);
+        sable = mix(sable, mix(vec3(0.36, 0.16, 0.09), vec3(0.55, 0.36, 0.24), vnoise(cq * 8.0)) * (0.75 + 0.35 * fin), bl); }
+      // ornières de 4x4 dans le sable, le long de la route, par tronçons
+      { float ox = a - 13.0 - 3.5 * sin(s * 0.013 + step(0.0, d) * 2.0) - 1.5 * sin(s * 0.041);
+        float orn = (1.0 - smoothstep(0.12, 0.22 + fwd, abs(abs(ox) - 0.85))) * smoothstep(0.35, 0.6, vnoise(vec2(s * 0.02, d > 0.0 ? 3.0 : 9.0)));
+        sable = mix(sable, sable * vec3(0.80, 0.76, 0.74), orn * 0.8); }
+      // <<< SOL
+      float dryBed=smoothstep(.44,.69,minerals.r+.26*(crust.g-.5));
+      float splits=1.-smoothstep(.017,.108,crust.b);
+      sable*=1.+dryBed*(.17*(crust.a-.5)-.46*splits+.12*(1.-smoothstep(.13,.26,crust.b)));
+      float touffe = step(0.965, hash21(floor(RT2 * p * 1.1) + 3.0)) * (1.0 - far);      // SOL : maille tournée
+      sable = mix(sable, vec3(0.20, 0.17, 0.09), touffe * 0.26 * (1.0 - smoothstep(0.25, 0.42, length(fract(RT2 * p * 1.1) - 0.5 - 0.2 * (hash32(floor(RT2 * p * 1.1)).xy - 0.5)))));
+      // >>> ENV-A grandes plaques de terre rouge et de sable pâle, broussailles qui restent visibles au loin, ombres de ravines
+      sable *= 0.78 + 0.38 * minerals.r;
+      sable = mix(sable, vec3(0.40, 0.17, 0.09), smoothstep(0.55, 0.78, minerals.g) * 0.55);
+      // >>> SOL broussailles : maille tournée, taille et contour irréguliers, cœur sec plus clair, ombre portée décalée (avant : des
+      // pastilles rondes alignées sur une grille)
+      { vec2 bp = RS * p * 0.40; vec2 bc = floor(bp); vec3 bh = hash32(bc + 17.0);
+        vec2 bq = (fract(bp) - 0.4 - 0.2 * bh.xy) / 0.40;
+        float rr = 0.11 + 0.246 * bh.z;
+        float bd = length(bq) + 0.30 * rr * (vnoise(bq * 3.0 / rr + bh.xy * 40.0) - 0.5) + 0.10 * rr * (vnoise(bq * 11.0) - 0.5) * net;
+        float on = step(0.84, hash21(bc + 5.0));
+        float br = (1.0 - smoothstep(rr * 0.7, rr + max(fwd, fws) * 2.0, bd)) * on;
+        float om = (1.0 - smoothstep(rr * 0.5, rr * 1.1, length(bq + vec2(0.30, 0.20) * rr))) * on * (1.0 - br);
+        sable *= 1.0 - 0.12 * om;
+        float br2 = vnoise(bq * 14.0 + 2.0);
+        vec3 bcol = mix(vec3(0.10, 0.09, 0.05), vec3(0.34, 0.31, 0.20), sat(0.25 + 0.75 * br2 * (1.0 - bd / rr) * net + 0.2 * far));
+        sable = mix(sable, bcol, mix(br, 0.05, far) * 0.37); }
+      // <<< SOL
+      sable *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.05, abs(vnoise(p * 0.05 + 4.0) - 0.5))) * smoothstep(20.0, 60.0, a);
+      if(uQ>.5 && dist<102.){
+        vec4 silt=texture(uGrain,p*vec2(.16,.47))-.5;
+        float dry=smoothstep(.09,.18,silt.a+.54*silt.r);
+        float rubble=smoothstep(.16,.32,silt.r+.21*silt.a);
+        // Sillons dans les pentes de sable et écailles de caliche. Le
+        // soleil rasant accroche la face tournée vers le sud-ouest.
+        vec4 grit=texture(uRelief,RT2*p*vec2(.267,.19)+.041*crust.rg);
+        float bed=1.-smoothstep(.043,.214,grit.b);
+        float flecks=grit.g+.29*grit.a-.63;
+        float close=1.-smoothstep(29.,74.,dist);
+        sable*=1.+close*(flecks*.54-.29*bed+.06*grit.a);
+        N=normalize(N+close*vec3(flecks,0.,grit.r-.5)*.44);
+        sable*=1.+(1.-smoothstep(71.,102.,dist))*(.44*silt.r-.21*dry-.22*rubble);
+      }
+      // <<< ENV-A
     }
-    float vernis = smoothstep(0.50, 0.80, vnoise(vec2(s * 0.35 + d * 0.1, y * 0.018))) * smoothstep(2.0, 20.0, y + 36.0 * step(y, -2.0));
-    gres = mix(gres, vec3(0.10, 0.06, 0.05), vernis * 0.55);
-    gres *= 0.88 + 0.24 * vnoise(vec2(s, y) * vec2(0.9, 1.6)) * (1.0 - far);
-    alb = mix(sable, gres, max(pente, smoothstep(2.0, 5.0, y) * 0.0));
+    alb=sable;
+    if(pente>.001)alb=mix(sable,sandstone(vec3(.465,.183,.082),vPos,pente,dist,N),pente);
     // fond de la gorge : roche mouillée, verdure au bord de l'eau
     float bas = smoothstep(OCEAN_Y + 4.0, OCEAN_Y + 0.5, y);
     alb = mix(alb, mix(vec3(0.08, 0.12, 0.05), vec3(0.20, 0.12, 0.08), pente) * (0.7 + 0.5 * fin), bas * 0.8);
     alb = mix(alb, alb * 0.5, smoothstep(OCEAN_Y + 0.8, OCEAN_Y, y));
-    // relief : cannelures verticales et corniches, en repère route
-    float e2 = 0.35;
-    float c1 = vnoise(vec2((s + e2) * 0.22 + d * 0.05, y * 0.015)) * 0.6 + vnoise(vec2((s + e2) * 0.9 + d * 0.2, y * 0.05)) * 0.4;
-    vec3 nr = vec3(0.0, (cos(bande * 6.283) * 0.25), (c1 - cannel) / e2 * 3.0) * pente / (1.0 + dist * 0.012);
-    float cth = cos(vSDT.z), sth = sin(vSDT.z);
-    N = normalize(Ng + vec3(nr.z * sth, nr.y, nr.z * cth));
     // piste de terre au carrefour, dans l'axe de la rue transversale
     float piste = (1.0 - smoothstep(4.8, 5.6, jctD(s))) * (1.0 - pente);
     alb = mix(alb, vec3(0.42, 0.28, 0.19) * (0.85 + 0.3 * fin), piste);
@@ -737,6 +713,9 @@ void main(){
   float visH = 1.0 - heroShadow(vec2(s, d), y, sunL, tEl);
   float ndl = max(dot(N, uSunDir), 0.0);
   vec3 col = alb * (SUN_E * ndl * vis * visH + ambient(N) * (0.55 + 0.45 * visH));
+  float projected=streetShade(vPos);
+  col*=1.-vec3(.54,.50,.43)*projected;
+  col+=strikeLight(vPos,N,V)*.22;
   o = enc(applyHaze(col, I, dist), 1.0);
 }
 `;
@@ -796,7 +775,7 @@ vec3 skyBase(vec3 d){
   // <<< ENV-A
   return c;` : 'return mix(c, r, m);'}
 }
-vec3 skyFull(vec3 d){
+${ID==='port'?'':`vec3 skyFull(vec3 d){
   vec3 c = skyBase(d);
   if (d.y > 0.0) {
     float m; relief(d, c, m);
@@ -824,6 +803,7 @@ vec3 skyFull(vec3 d){
   }
   return c;
 }
+`}
 vec3 hazeColor(vec3 v){
   float mu = max(dot(v, uSunDir), 0.0);
   vec3 h = ${c.haze} + ${c.hsun} * pow(mu, 8.0) + vec3(0.5, 0.55, 0.7) * eclair() * 0.4;
@@ -890,6 +870,7 @@ void main(){
   float fwd = max(fwidth(d), 1e-4), fws = max(fwidth(s), 1e-4), far = sat(max(fwd, fws) * 1.5);
   vec3 N = Ng; float gloss = 0.0;
   vec3 alb = matiere(s, d, y, Ng, N, gloss, far, dist);
+  ${ID==='port'?'alb*=1.-.46*streetShade(vPos);':''}
   float vis = 1.0 - palmShadow(vec2(s, d), max(y, 0.0), sunL, tEl);
   float visH = 1.0 - heroShadow(vec2(s, d), y, sunL, tEl);
   float ndl = max(dot(N, uSunDir), 0.0);
@@ -898,8 +879,22 @@ void main(){
     vec3 R = reflect(I, N); R.y = abs(R.y);
     float F = (0.02 + 0.6 * pow(1.0 - max(dot(N, V), 0.0), 4.0)) * gloss;
     col = mix(col, skyBase(R), F);
+    ${ID==='port'?`
+    if(d<39.9 && a>8. && dist<153.){
+      vec3 rr=versRoute(R,vSDT.z);
+      float offset=(d<0.?-15.:16.)-d;
+      float plane=abs(offset)/max(.129,abs(rr.x));
+      float sx=s+plane*rr.z;
+      float x=abs(mod(sx,12.6)-6.1);
+      float h=plane*rr.y;
+      float bar=(1.-smoothstep(.13,.41,x))*(1.-smoothstep(6.,14.,h));
+      float lamp=1./(1.+pow(abs(mod(sx-15.,30.)-15.),2.)*.83+.42*pow(abs(h-5.4),2.));
+      col+=F*(vec3(.431,.125,.048)*bar+vec3(1.41,.84,.43)*lamp)
+           *(1.-smoothstep(85.,153.,dist));
+    }`:''}
   }
   ${emis ? 'col += emission(s, d, y, far);      // COMPLET' : ''}
+  col+=strikeLight(vPos,N,V,gloss)*(.22+.42*gloss);
   o = enc(applyHaze(col, I, dist), 1.0);
 }
 `;
@@ -1006,8 +1001,10 @@ vec3 matiere(float s, float d, float y, vec3 Ng, inout vec3 N, inout float gloss
   vec2 f = fract(uv), idd = floor(uv);
   float j = 1.0 - min(smoothstep(0.0, 0.008 + fwidth(uv.x), min(f.x, 1.0 - f.x)), smoothstep(0.0, 0.010 + fwidth(uv.y), min(f.y, 1.0 - f.y)));
   vec3 hd = hash32(idd + 13.0);
-  vec3 m = vec3(0.22, 0.21, 0.20) * (0.90 + 0.16 * hd.x) * (0.85 + 0.3 * fbm(p * 0.3)) * (1.0 - 0.45 * j * (1.0 - far));
-  m *= 1.0 - 0.45 * smoothstep(0.62, 0.78, fbm(p * 0.25 + 3.0));
+  vec4 ground=texture(uRelief,p*.048);
+  vec4 finish=texture(uGrain,p*.249);
+  vec3 m = vec3(0.22, 0.21, 0.20) * (0.90 + 0.16 * hd.x) * (0.85 + 0.3 * ground.g) * (1.0 - 0.45 * j * (1.0 - far));
+  m *= 1.0 - 0.45 * smoothstep(0.62, 0.78, finish.r);
   float net = 1.0 - sat(max(fwidth(d), fwidth(s)) * 5.0), gOil = 0.0;
   { // une dalle sur trois fendue d'un bord à l'autre
     float an = hd.y * 3.1416; vec2 fq = (f - 0.5 - (hd.zx - 0.5) * 0.3) * vec2(6.0, 4.5);
@@ -1034,7 +1031,7 @@ vec3 matiere(float s, float d, float y, vec3 Ng, inout vec3 N, inout float gloss
   float rl = 0.0;
   { float u = s - (floor(s / JCT) + 0.5) * JCT - 28.0 - d * 0.21, uu = u - 2.3 * sign(u), fwu = fwidth(s) + fwidth(d) * 0.21;
     float tab = (1.0 - smoothstep(4.0, 4.0 + fwu, abs(u))) * step(a, 39.9);
-    m = mix(m, vec3(0.16, 0.155, 0.148) * (0.85 + 0.3 * fbm(p * 0.5)), tab * 0.8);
+    m = mix(m, vec3(0.16, 0.155, 0.148) * (0.85 + 0.3 * finish.a), tab * 0.8);
     rl = (1.0 - smoothstep(0.03, 0.04 + fwu, abs(abs(uu) - 0.72))) * tab;
     float go = (1.0 - smoothstep(0.02, 0.03 + fwu, abs(abs(uu) - 0.65))) * tab;
     m = mix(m, vec3(0.012), go * 0.9);
@@ -1043,14 +1040,33 @@ vec3 matiere(float s, float d, float y, vec3 Ng, inout vec3 N, inout float gloss
     m = mix(m, vec3(0.55, 0.40, 0.05), tq * 0.75); }
   // <<< SOL
   if (d > 39.9) m = vec3(0.10, 0.10, 0.10) * roche(vec2(s, y), far);      // mur de quai
-  gloss = max(0.18 + 0.4 * smoothstep(0.6, 0.75, fbm(p * 0.15)) /* SOL */ + 0.6 * rl, gOil);
+  gloss = max(0.18 + 0.4 * smoothstep(0.6, 0.75, ground.g) /* SOL */ + 0.6 * rl, gOil);
+  // Hachures abrasées de la zone de levage. Les rails et les ombres
+  // sont centrés sur les quatre pieds à 9 m de l'axe des grues.
+  if(d>12.1 && d<39.9 && dist<155.){
+    vec2 q=abs(vec2(mod(s,120.)-60.,d-25.));
+    vec2 foot=q-9.;
+    float close=1.-smoothstep(98.,155.,dist);
+    float border=abs(max(q.x-10.92,q.y-11.06));
+    float edge=1.-smoothstep(.055,.11+fwidth(s),border);
+    float lines=smoothstep(.21,.33,abs(fract((s+d)*.86)-.5));
+    float hatch=lines*(1.-smoothstep(.28,.41,abs(border-.58)))*smoothstep(.91,2.14,length(foot));
+    float pit=1.-smoothstep(1.22,3.27,length(foot));
+    float scuff=smoothstep(.22,.59,finish.g+.33*(ground.g-.47));
+    m=mix(m,vec3(.65,.398,.06),scuff*max(edge,hatch*.72)*close);
+    m*=1.-.52*pit*close;
+    float wear=1.-smoothstep(.0,.28,abs(abs(foot.y)-.74));
+    m*=1.-.41*wear*close;
+    gloss+=.23*wear*close;
+  }
   // >>> ENV-A flaques franches qui renvoient le couchant, traces de pneus, rouille, numéros de travée peints
   if (d < 39.9) {
-    float fl = smoothstep(0.56, 0.64, fbm(p * 0.11 + 7.0));
-    m = mix(m, m * 0.35, fl); gloss = max(gloss, 0.92 * fl); N = mix(N, Ng, fl);
+    float fl=smoothstep(.531,.617,ground.r+.25*(finish.r-.5)-.19*j);
+    N=normalize(N+vec3(finish.g-.5,0.,finish.b-.5)*(.194-.168*fl));
+    m = mix(m, m * 0.35, fl); gloss = max(gloss, 0.92 * fl); N = normalize(mix(N, Ng, fl*.52));
     float pn = (1.0 - smoothstep(0.15, 0.30, abs(abs(mod(d, 6.0) - 3.0) - 0.9))) * smoothstep(0.4, 0.7, vnoise(vec2(d * 0.2, s * 0.05))) * step(12.5, a);
     m *= 1.0 - 0.25 * pn * (1.0 - far);
-    m = mix(m, m * vec3(1.3, 0.85, 0.6), smoothstep(0.65, 0.85, fbm(p * 0.4 + 2.0)) * 0.6);
+    m = mix(m, m * vec3(1.3, 0.85, 0.6), smoothstep(0.65, 0.85, ground.a*.43+.66*finish.g) * 0.6);
     vec2 bq = vec2(mod(s, 24.0) - 12.0, d - 13.2);
     float num = step(abs(bq.x), 0.8) * step(abs(bq.y), 0.45) * step(0.3, hash21(floor(vec2(s / 24.0, fract(bq.x * 2.0 + 0.5) * 2.0)))) * step(0.0, d) * (1.0 - far);
     m = mix(m, vec3(0.62, 0.58, 0.50), num * 0.7);
@@ -1189,106 +1205,6 @@ vec3 emission(float s, float d, float y, float far){
   float croute = smoothstep(0.50, 0.62, fbm(vec2(d * 0.6, s * 0.15 - uTime * 0.4)));
   e += ch * mix(vec3(1.6, 0.55, 0.08), vec3(0.20, 0.03, 0.01), croute) * (0.6 + 0.8 * fl);
   return e;
-}
-`;
-// --- TULIP POLDER : champs de tulipes en bandes de couleur, herbe grasse, canal, piste cyclable
-const POLDER_MAT = `
-vec3 matiere(float s, float d, float y, vec3 Ng, inout vec3 N, inout float gloss, float far, float dist){
-  float a = abs(d); vec2 p = vec2(d, s);
-  ${transverse}
-  if (a < 7.97) return matBord(s, d, y) * 1.1;
-  // >>> SOL accotement de gravier : l'herbe le gagne par le bord, flaques boueuses dans les creux
-  const mat2 RS = mat2(0.80, 0.60, -0.60, 0.80), RT2 = mat2(0.91, -0.41, 0.41, 0.91);
-  float net = 1.0 - sat(max(fwidth(d), fwidth(s)) * 5.0);
-  vec3 herbe = matHerbe(p, vec3(0.06, 0.13, 0.025), vec3(0.11, 0.20, 0.04), far);
-  { // l'herbe du polder : touffes plus sombres ou jaunies (maille tournée), terre nue, taupinières, boutons d'or et pâquerettes
-    float tf = smoothstep(0.45, 0.80, fbm2(RS * p * 0.9 + 4.0));
-    herbe = mix(herbe, herbe * vec3(0.62, 0.70, 0.55), tf * 0.7);
-    herbe = mix(herbe, herbe * vec3(1.35, 1.20, 0.65), smoothstep(0.62, 0.82, fbm2(RT2 * p * 0.35 + 12.0)) * 0.5);
-    vec2 cp = RS * p * 0.9; vec3 ch = hash32(floor(cp) + 9.0); vec2 cq = (fract(cp) - 0.4 - 0.2 * ch.xy) / 0.9;
-    float tu = (1.0 - smoothstep(0.10 + 0.14 * ch.z, 0.20 + 0.14 * ch.z, length(cq) + 0.08 * (vnoise(cq * 10.0) - 0.5))) * step(0.45, ch.z);
-    float tuC = 1.0 - smoothstep(0.0, 0.15 + 0.14 * ch.z, length(cq + vec2(0.04, 0.03)));      // le haut de la touffe prend la lumière
-    herbe = mix(herbe, mix(herbe * vec3(0.42, 0.52, 0.34), herbe * vec3(1.25, 1.25, 0.85), tuC * 0.6), tu * 0.85 * (0.4 + 0.6 * net));
-    float terre = smoothstep(0.66, 0.80, fbm2(RT2 * p * 0.22 + 40.0) + 0.10 * (1.0 - smoothstep(9.0, 10.5, a)));
-    herbe = mix(herbe, vec3(0.16, 0.11, 0.07) * (0.8 + 0.4 * vnoise(p * 3.0)), terre * 0.75);
-    vec2 tp = RT2 * p * 0.25; vec3 th = hash32(floor(tp) + 23.0); vec2 tq = (fract(tp) - 0.3 - 0.4 * th.xy) / 0.25;
-    float taupe = (1.0 - smoothstep(0.22, 0.30 + max(fwidth(d), fwidth(s)) * 3.0, length(tq) + 0.08 * (vnoise(tq * 6.0) - 0.5))) * step(0.80, th.z) * step(14.0, a);
-    herbe = mix(herbe, vec3(0.13, 0.085, 0.055) * (0.8 + 0.4 * vnoise(tq * 9.0)), taupe * 0.9);
-    vec2 fp = RT2 * p * 5.0; vec3 fh = hash32(floor(fp) + 2.0);
-    float fleur = (1.0 - smoothstep(0.08, 0.16, length(fract(fp) - 0.3 - 0.4 * fh.xy))) * step(0.93, fh.z) * net * smoothstep(0.4, 0.7, fbm2(p * 0.15 + 5.0));
-    herbe = mix(herbe, fh.x < 0.5 ? vec3(0.75, 0.62, 0.05) : vec3(0.80, 0.80, 0.76), fleur * 0.85);
-  }
-  if (a < 9.0) {
-    vec3 gv = matGravier(p, vec3(0.22, 0.21, 0.19));
-    float mange = smoothstep(0.35, 0.75, (a - 8.0) + 0.6 * (fbm2(RS * p * vec2(0.8, 0.3)) - 0.5));
-    gv = mix(gv, gv * 0.55, smoothstep(0.62, 0.70, fbm2(RT2 * p * 0.5 + 3.0)) * 0.8);
-    return mix(gv, herbe, mange);
-  }
-  // <<< SOL
-  if (d < 0.0 && a < 11.6) {      // piste cyclable rouge
-    vec3 pc = vec3(0.34, 0.14, 0.10) * (0.85 + 0.2 * vnoise(p * 4.0)) * (1.0 - 0.15 * far);
-    // >>> SOL usure au milieu, raccords d'enrobé en biais, feuilles et terre ramenées sur les bords
-    pc *= 1.0 - 0.10 * exp(-pow((a - 10.3) / 0.35, 2.0)) * (0.6 + 0.4 * vnoise(p * vec2(4.0, 0.5)));
-    float rac = 1.0 - smoothstep(0.01, 0.03 + fwidth(s) * 1.5, abs(mod(s + d * 0.4, 37.0) - 18.5));
-    pc *= 1.0 - 0.35 * rac * net;
-    pc = mix(pc, herbe * 0.8, smoothstep(0.55, 0.8, fbm2(RS * p * vec2(1.2, 0.2) + 7.0)) * (1.0 - smoothstep(9.3, 9.6, a) * (1.0 - smoothstep(11.2, 11.5, a))) * 0.8);
-    if(uSunDisk>0.5 && net>0.1){
-      // DrivePlus · small bicycle stencil on the red lane.
-      vec2 p2=vec2(mod(s,38.0)-19.0,d+10.3);
-      if(abs(p2.x)<1.32) {
-        float ink=abs(length(vec2(abs(p2.x)-0.57,p2.y+0.15))-0.32);
-        vec2 bar=vec2(abs(p2.x)-0.30,p2.y-0.045);
-        ink=min(ink,abs((abs(bar.x)*0.72+abs(bar.y))-0.21));
-        float post=abs(p2.x+0.57+0.14*(p2.y+0.12));
-        ink=min(ink,max(post,abs(p2.y-0.184)-0.31));
-        ink=min(ink,max(abs(p2.x+0.61)-0.15,abs(p2.y-0.488)));
-        ink=min(ink,max(abs(p2.x-0.28)-0.12,abs(p2.y-0.266)));
-        pc=mix(pc,vec3(0.71,0.68,0.59),(1.0-smoothstep(0.027,0.069,ink))*net);
-      }
-    }
-    return pc;
-    // <<< SOL
-  }
-  if (d > 0.0 && d < 23.0) {
-    // berges du canal : herbe, puis pierres sous l'eau
-    vec3 m = mix(herbe, vec3(0.10, 0.10, 0.08) * roche(p, far), smoothstep(-0.6, -1.0, y));
-    N = bosse(Ng, p, 0.3, 0.6, dist, vSDT.z);
-    return m;
-  }
-  if (d < -12.4) {
-    // parcelles de 60 m × 24 m, chacune d'une couleur, en rangs serrés parallèles à la route
-    vec2 cel = floor(vec2(s / 60.0, (a - 12.4) / 24.0));
-    float h = hash21(cel + 7.0);
-    vec3 fl = h < 0.18 ? vec3(0.62, 0.03, 0.03) : h < 0.34 ? vec3(0.75, 0.55, 0.02) : h < 0.48 ? vec3(0.70, 0.10, 0.30) : h < 0.60 ? vec3(0.78, 0.76, 0.70) : h < 0.72 ? vec3(0.30, 0.06, 0.40) : h < 0.82 ? vec3(0.80, 0.25, 0.03) : vec3(0.0);
-    float rg = smoothstep(0.25, 0.40, abs(fract(a / 0.75) - 0.5)) * (1.0 - far);
-    vec3 feuil = vec3(0.07, 0.13, 0.04) * (0.8 + 0.4 * vnoise(p * 6.0));
-    vec3 champ = h > 0.82 ? mix(herbe, vec3(0.20, 0.15, 0.10), 0.5) : mix(fl * (0.85 + 0.3 * vnoise(p * vec2(1.0, 8.0))), feuil, rg * 0.7 + far * 0.15);
-    // >>> ENV-A têtes de tulipes : points serrés dans les rangs, un peu de rouge ou de blanc égaré, trouées de feuilles, reflets du soir
-    if (h <= 0.82) {
-      vec2 tq = vec2(a / 0.75, s / 0.28), tc = floor(tq), tf = fract(tq) - 0.5;
-      float th = hash21(tc + cel * 13.0);
-      float tete = (1.0 - smoothstep(0.16, 0.30, length(tf * vec2(1.0, 1.4)))) * step(0.12, th) * (1.0 - far);
-      vec3 fl2 = th > 0.985 ? vec3(0.80, 0.78, 0.72) : th > 0.97 ? vec3(0.65, 0.04, 0.03) : fl * (0.75 + 0.5 * th);
-      champ = mix(champ, fl2 * 1.15, tete * 0.9);
-      champ *= 0.85 + 0.3 * fbm(p * 0.08 + cel);
-      gloss = 0.08 * tete;
-    }
-    // <<< ENV-A
-    float bord = 1.0 - smoothstep(0.0, 0.4 + far * 2.0, min(abs(fract(s / 60.0) - 0.5) * 60.0 - 29.2, 0.0) + min(fract((a - 12.4) / 24.0), 1.0 - fract((a - 12.4) / 24.0)) * 24.0);
-    N = bosse(Ng, p, 0.2, 1.5, dist, vSDT.z);
-    return mix(champ, herbe, bord * 0.0 + smoothstep(0.96, 1.0, abs(fract((a - 12.4) / 24.0) - 0.5) * 2.0));
-  }
-  // >>> ENV-A prés au-delà du canal : bandes de fauche, fossés d'eau parallèles qui renvoient le ciel, touffes plus sombres
-  if (d > 23.0) {
-    herbe *= 0.90 + 0.14 * step(0.5, fract(s / 7.0 + floor((d - 23.0) / 45.0) * 0.5)) * (1.0 - far);
-    herbe = mix(herbe, herbe * vec3(1.15, 1.05, 0.6), smoothstep(0.55, 0.8, fbm(p * 0.03)) * 0.5);
-    float dd = mod(d - 23.0, 45.0), fos = 1.0 - smoothstep(0.7, 0.9 + fwidth(d) * 2.0, abs(dd - 22.5));
-    float rive = 1.0 - smoothstep(0.9, 1.6 + fwidth(d) * 2.0, abs(dd - 22.5));
-    herbe = mix(herbe, herbe * 0.6, rive);
-    if (fos > 0.0) { gloss = max(gloss, 0.95 * fos); herbe = mix(herbe, vec3(0.02, 0.035, 0.035), fos); N = mix(N, Ng, fos); }
-  }
-  // <<< ENV-A
-  return herbe;
 }
 `;
 // --- GLASS DISTRICT : dalles de trottoir mouillées, pelouse, allées claires
@@ -1516,8 +1432,8 @@ const G = {
     asphalte: 'vec3(0.040, 0.038, 0.040)', zebre: 'mod(s + 60.0, 120.0) - 60.0', eau: 'mix(vec3(0.010, 0.014, 0.020), vec3(0.002, 0.004, 0.008), sat(shallow))' },
   alpes: { sunE: 'vec3(1.85, 1.70, 1.50)', ciel: ALPES_CIEL, droite: ALPES_DROITE, gauche: ALPES_GAUCHE,
     asphalte: 'vec3(0.068, 0.067, 0.066)', zebre: '(s > 480.0 ? mod(s + 480.0, 960.0) - 480.0 : 999.0)', eau: 'mix(vec3(0.06, 0.25, 0.26), vec3(0.012, 0.075, 0.10), sat(shallow))' },
-  canyon: { sunE: 'vec3(2.15, 1.30, 0.72)', ciel: ENV_A_OUTILS /* ENV-A */ + CANYON_CIEL, droite: CANYON_SOL, gauche: CANYON_SOL,
-    asphalte: 'vec3(0.075, 0.066, 0.060)', zebre: '(s > 480.0 ? mod(s + 480.0, 960.0) - 480.0 : 999.0)', eau: 'mix(vec3(0.16, 0.18, 0.10), vec3(0.05, 0.09, 0.07), sat(shallow))' },
+  canyon: { sunE: 'vec3(1.99, 1.48, 1.02)', ciel: ENV_A_OUTILS /* ENV-A */ + CANYON_CIEL, droite: CANYON_SOL, gauche: CANYON_SOL,
+    asphalte: 'vec3(.096,.089,.082)', zebre: '(s > 480.0 ? mod(s + 480.0, 960.0) - 480.0 : 999.0)', eau: 'mix(vec3(0.16, 0.18, 0.10), vec3(0.05, 0.09, 0.07), sat(shallow))' },
 };
 // seconde série
 const JUNC = '(s > 480.0 ? mod(s + 480.0, 960.0) - 480.0 : 999.0)';
@@ -1550,16 +1466,14 @@ G.lagon = { sunE: 'vec3(2.0, 1.92, 1.78)',
   routePlus: 'alb = mix(alb, vec3(0.62, 0.57, 0.46), smoothstep(6.4, 7.4, lane) * smoothstep(0.45, 0.7, fbm(vec2(d * 1.2, s * 0.08))));' };
 // >>> ENV-A IRON DOCKS : soleil couchant bas devant les portiques (contre-jour), ciel orange et violet, rais dans la brume du port,
 // cheminées d'usine et panaches de fumée sur l'horizon (torchère), lune de lumière sodium ; mêmes réglages de route.
-G.port = { sunE: 'vec3(1.05, 0.44, 0.22)', phares: 1, nuit: 1, mouille: 0.4,
-  ciel: ENV_A_OUTILS + cielGen({ zen: 'vec3(0.035, 0.045, 0.15)', hor: 'vec3(0.62, 0.26, 0.26)', zexp: 5.0, g1: 'vec3(1.1, 0.40, 0.16)', g2: 'vec3(3.2, 1.1, 0.35)', g3: 'vec3(26.0, 9.0, 3.0)',
-    cov: [0.50, 0.68], cdark: 'vec3(0.09, 0.05, 0.10)', clit: 'vec3(0.85, 0.30, 0.26)', csun: 'vec3(2.6, 0.9, 0.3)', disque: 'vec3(40.0, 14.0, 4.0)',
-    haze: 'vec3(0.26, 0.15, 0.19)', hsun: 'vec3(0.75, 0.28, 0.10)', hd: '0.0012', ambG: 'vec3(0.10, 0.065, 0.07)', ambS: 'vec3(0.10, 0.10, 0.22)',
+G.port = { sunE: 'vec3(.77,.55,.34)', phares: 1, nuit: 1, mouille: 0.4,
+  ciel: ENV_A_OUTILS + cielGen({ zen: 'vec3(.044,.058,.106)', hor: 'vec3(.31,.243,.264)', zexp: 5.0, g1: 'vec3(1.1, 0.40, 0.16)', g2: 'vec3(3.2, 1.1, 0.35)', g3: 'vec3(26.0, 9.0, 3.0)',
+    cov: [0.50, 0.68], cdark: 'vec3(.067,.064,.096)', clit: 'vec3(.54,.356,.28)', csun: 'vec3(2.6, 0.9, 0.3)', disque: 'vec3(40.0, 14.0, 4.0)',
+    haze: 'vec3(.133,.152,.185)', hsun: 'vec3(.75,.36,.15)', hd: '0.0012', ambG: 'vec3(.122,.096,.081)', ambS: 'vec3(.154,.161,.193)',
     rais: 0.7, raisF: 13,
     relief: [{ ville: 1, base: -0.002, amp: 0.035, sc: 1.2, off: 7, col: 'vec3(0.04, 0.035, 0.05)', fen: 'vec3(1.2, 0.75, 0.40)', brume: 0.35 }],
-    basePlus: `{ vec4 cu = cumulus(d, 0.13, vec3(1.05, 0.40, 0.26), vec3(0.10, 0.05, 0.10), 11.0);
-      c = mix(c, cu.rgb, cu.a * (1.0 - m) * 0.92); }
-    c = fumees(d, c, vec3(0.62, 0.36, 0.30), vec3(0.10, 0.07, 0.09), 5.0);` })
-    + lampesGen([[40, 6, -6.5, 7.4, 30], [40, 26, 6.6, 7.56, 30], [60, 30, -15.0, 24.0, 260], [60, 0, 26.0, 24.0, 200]], L_SODIUM),
+    basePlus: '' })
+    + lampesGen([[40, 6, -6.5, 7.4, 30], [40, 26, 6.6, 7.56, 30], [60, 30, -15.0, 24.0, 260], [60, 0, 26.0, 24.0, 200]], 'vec3(.87,.641,.39)'),
   mat: PORT_MAT, asphalte: 'vec3(0.050, 0.050, 0.052)', zebre: JUNC, eau: 'mix(vec3(0.03, 0.05, 0.07), vec3(0.01, 0.02, 0.03), sat(shallow))',
   routeLampes: [[40, 6, -6.5, 7.4], [40, 26, 6.6, 7.56]] };
 // <<< ENV-A
@@ -1597,24 +1511,6 @@ G.braise = { sunE: 'vec3(0.30, 0.14, 0.12)', phares: 1, nuit: 1, cendres: 1,
     + lampesGen([[40, 20, 7.8, 7.5, 24]], 'vec3(1.0, 0.72, 0.45)', 'c += vec3(1.0, 0.30, 0.06) * 7.0 / (pow(abs(d + 43.0), 2.0) + 40.0) * (max(-Nr.x, 0.0) * 0.7 + max(Nr.y, 0.0) * 0.3) * step(8.0, jctD(s));'),
   mat: BRAISE_MAT, emis: BRAISE_EMIS, asphalte: 'vec3(0.038, 0.036, 0.036)', zebre: JUNC, eau: 'mix(vec3(0.010, 0.014, 0.018), vec3(0.003, 0.005, 0.008), sat(shallow))',
   routeLampes: [[40, 20, 7.8, 7.5]] };
-// >>> ENV-A TULIP POLDER : fin d'après-midi dorée (au lieu d'un midi plat), ciel hollandais à grands cumulus, rais de soleil, éoliennes
-// qui tournent sur l'horizon, montgolfières, rideau d'arbres lointain ; mêmes réglages de route (asphalte, mouille, zèbres).
-G.polder = { sunE: 'vec3(2.30, 1.70, 1.10)', mouille: 0.3,
-  ciel: ENV_A_OUTILS + cielGen({ zen: 'vec3(0.07, 0.22, 0.60)', hor: 'vec3(0.60, 0.66, 0.74)', zexp: 4.5, g1: 'vec3(1.3, 0.80, 0.40)', g2: 'vec3(3.8, 2.3, 1.0)', g3: 'vec3(28.0, 19.0, 9.0)',
-    cov: [0.53, 0.70], cdark: 'vec3(0.36, 0.36, 0.44)', clit: 'vec3(1.55, 1.36, 1.12)', csun: 'vec3(2.8, 1.7, 0.75)', disque: 'vec3(80.0, 58.0, 32.0)', csc: 0.42,
-    // >>> DEMAIN-VISUEL brume du polder plus légère et moins grise (avant haze vec3(0.66) gris, hd 0.0008)
-    haze: 'vec3(0.56, 0.54, 0.50)', hsun: 'vec3(0.95, 0.58, 0.26)', hd: '0.00055',
-    // <<< DEMAIN-VISUEL
-    ambG: 'vec3(0.20, 0.22, 0.12)', ambS: 'vec3(0.30, 0.38, 0.56)',
-    rais: 0.55, raisF: 11,
-    relief: [{ base: -0.003, amp: 0.011, sc: 4.0, off: 7, sharp: 0.5, col: 'vec3(0.035, 0.060, 0.030)', brume: 0.55 }],
-    basePlus: `{ vec4 cu = cumulus(d, 0.24, vec3(1.75, 1.55, 1.25), vec3(0.42, 0.45, 0.56), 3.0);
-      c = mix(c, mix(cu.rgb, vec3(0.66, 0.66, 0.66), 0.22 * (1.0 - smoothstep(0.0, 0.05, d.y))), cu.a * (1.0 - m)); }
-    { float eo = eoliennes(d, 120.0, 0.30); c = mix(c, mix(vec3(1.05, 0.98, 0.90), vec3(0.66, 0.66, 0.66), 0.45), eo); }
-    c = montgolfieres(d, c, vec3(0.66, 0.66, 0.66));` }) + lampesGen(null),
-  mat: POLDER_MAT, asphalte: 'vec3(0.058, 0.057, 0.058)', zebre: JUNC, eau: 'mix(vec3(0.05, 0.08, 0.07), vec3(0.02, 0.04, 0.04), sat(shallow))',
-  arbre: ['vec3(0.030, 0.066, 0.018)', 'vec3(0.075, 0.125, 0.030)', 'vec3(0.16, 0.17, 0.05)', '0.0'] };
-// <<< ENV-A
 G.centre = { sunE: 'vec3(0.85, 0.86, 0.88)', mouille: 0.8, caniveau: 1,
   ciel: cielGen({ zen: 'vec3(0.40, 0.44, 0.50)', hor: 'vec3(0.78, 0.80, 0.82)', zexp: 2.2, g1: 'vec3(0.25, 0.24, 0.22)', g2: 'vec3(0.5, 0.48, 0.42)',
     cov: [0.30, 0.50], cdark: 'vec3(0.46, 0.48, 0.52)', clit: 'vec3(0.92, 0.93, 0.95)', csun: 'vec3(0.4, 0.38, 0.33)', cop: 0.98, disque: 'vec3(0.0)',
@@ -1631,7 +1527,7 @@ G.aurore = { sunE: 'vec3(0.11, 0.14, 0.20)', phares: 1, nuit: 1, toitNeige: 1, f
   routeLampes: [[60, 30, 8.0, 7.5]],
   routePlus: 'alb = mix(alb, vec3(0.70, 0.73, 0.80) * (0.85 + 0.2 * fbm(vec2(d * 0.8, s * 0.15))), max(smoothstep(5.2, 7.2, lane), smoothstep(0.55, 0.8, fbm(vec2(d * 0.5, s * 0.06))) * (1.0 - track) * 0.5)); gloss *= 0.7;',
   arbre: ['vec3(0.012, 0.022, 0.016)', 'vec3(0.020, 0.036, 0.026)', 'vec3(0.03, 0.05, 0.04)', '1.2'] };
-for (const k of ['terrasses', 'braise', 'polder', 'centre', 'aurore']) { G[k].droite = G[k].gauche = solGen(G[k].mat, G[k].jeter || '', G[k].emis || ''); }
+for (const k of ['terrasses', 'braise', 'centre', 'aurore']) { G[k].droite = G[k].gauche = solGen(G[k].mat, G[k].jeter || '', G[k].emis || ''); }
 // <<< COMPLET
 export const GX = ORIGINAL ? null : G[ID];
 
@@ -1644,7 +1540,7 @@ export function adapteCommon(src) {
   let t = src;
   t = rep(t, 'const vec3 SUN_E = vec3(2.30, 1.53, 0.84);'      /* COMPLET : constante de la passe RÉALISME */, 'const vec3 SUN_E = ' + GX.sunE + ';      // MONDES', 'COMMON');
   t = rep(t, 'uniform float uSunDisk;\n', 'uniform float uSunDisk;\n// >>> MONDES prototypes\n' + PROTOS + '// <<< MONDES\n', 'COMMON');
-  for (const f of ['vec3 skyBase(vec3 d){', 'vec3 skyFull(vec3 d){', 'vec3 hazeColor(vec3 v){', 'vec3 applyHaze(vec3 col, vec3 toFrag, float dist){', 'vec3 ambient(vec3 n){'])
+  for (const f of ['vec3 skyBase(vec3 d){', 'vec3 hazeColor(vec3 v){', 'vec3 applyHaze(vec3 col, vec3 toFrag, float dist){', 'vec3 ambient(vec3 n){'])
     t = rep(t, f, f.replace('(', '_cote('), 'COMMON');
   // rangées d'arbres et carrefours du monde choisi, pour les ombres
   t = rep(t, 'float DP = row < 0.5 ? 9.4 : 17.2;', `float DP = row < 0.5 ? ${f1(P.d)} : ${f1(Q.d)};`, 'COMMON');
@@ -1703,8 +1599,7 @@ export function adapteRoad(src) {
     t = rep(t, 'alb = mix(alb, gcol, gut);', 'alb = mix(alb, gcol, gut * 0.0);      // MONDES : pas de caniveau sur une route de montagne ou du désert', 'ROAD');
     t = rep(t, 'float wht = lineAA(lane - 3.65, 0.065, fwm) * dash;', 'float wht = lineAA(lane - 3.65, 0.065, fwm) * (d < 0.0 ? 1.0 : dash);      // MONDES : bande d\'arrêt à gauche', 'ROAD');
   }
-  if (GX.mouille && ID !== 'neon') t = rep(t, 'float gloss = sat(0.40 + 0.30 * track - 0.3 * (grain2 - 0.5));', 'float gloss = sat(0.50 + 0.30 * ' + f1(GX.mouille) + ' + 0.35 * track - 0.3 * (grain2 - 0.5) + 0.3 * ' + f1(GX.mouille) + ' * smoothstep(0.5, 0.7, fbm(vec2(d * 0.15, s * 0.04))));      // MONDES : chaussée mouillée', 'ROAD');
-  if (GX.routeLampes && ID !== 'neon') {
+  if (GX.routeLampes && ID !== 'neon' && ID !== 'port') {
     const ref = GX.routeLampes.map(([p, o, dl, h]) => `{ float s0 = floor((s - ${f1(o)}) / ${f1(p)} + 0.5) * ${f1(p)} + ${f1(o)}; for (int i = -1; i <= 2; i++) { vec3 L = vec3(${f1(dl)}, ${f1(h)}, s0 + ${f1(p)} * float(i)) - vec3(d, 0.0, s); col += vec3(1.0, 0.64, 0.32) * pow(max(dot(Rq, normalize(L)), 0.0), 600.0) * 0.9 * gloss; } }`).join('\n    ');
     t = rep(t, 'col = mix(col, env, Fr * ao);', `col = mix(col, env, Fr * ao);
   // >>> MONDES lampadaires : lumière sur la chaussée et leur reflet ; phares du joueur
@@ -1719,47 +1614,16 @@ export function adapteRoad(src) {
     col += alb * vec3(1.0, 0.94, 0.82) * cone * 0.55;
   }
   // <<< MONDES`, 'ROAD');
-  } else if (GX.phares && ID !== 'neon') {
+  } else if (GX.phares && ID !== 'neon' && ID !== 'port') {
     t = rep(t, 'col = mix(col, env, Fr * ao);', `col = mix(col, env, Fr * ao);
   { vec2 hr = vec2(s - uHero.x, d - uHero.y); float cy = cos(uHero.z), sy = sin(uHero.z);
     float fwdH = hr.x * cy + hr.y * sy, latH = -hr.x * sy + hr.y * cy;
     col += alb * vec3(1.0, 0.94, 0.82) * 0.6 * smoothstep(2.0, 4.0, fwdH) * (1.0 - smoothstep(0.30 * fwdH + 0.8, 0.30 * fwdH + 2.2, abs(latH))) / (1.0 + fwdH * fwdH * 0.004); }      // MONDES : phares`, 'ROAD');
   }
-  if (ID === 'neon') {
-    t = rep(t, 'float gloss = sat(0.40 + 0.30 * track - 0.3 * (grain2 - 0.5));', 'float gloss = sat(0.72 + 0.25 * track - 0.3 * (grain2 - 0.5) + 0.3 * smoothstep(0.5, 0.7, fbm(vec2(d * 0.15, s * 0.04))));      // MONDES : chaussée mouillée', 'ROAD');
-    t = rep(t, 'vec3 env = mix(skyBase(R), vec3(0.20, 0.17, 0.155), bl);', 'vec3 Rr = versRoute(R, vSDT.z);\n  vec3 env = mix(skyBase(R), refletVille(s, d, Rr), smoothstep(0.0, -0.25, Rr.x));      // MONDES', 'ROAD');
-    t = rep(t, 'col = mix(col, env, Fr * ao);', `col = mix(col, env, min(Fr * ao * 1.6, 0.6));
-  // >>> MONDES lampadaires : lumière sur la chaussée, et leur reflet étiré dans l'eau
-  col += alb * eclairage(s, d, 0.0, N, vSDT.z);
-  {
-    vec3 Rq = versRoute(reflect(I, N), vSDT.z);
-    float s0 = floor((s - 6.0) / 40.0 + 0.5) * 40.0 + 6.0, s1 = floor((s - 26.0) / 40.0 + 0.5) * 40.0 + 26.0;
-    for (int i = -1; i <= 2; i++) {
-      vec3 La = vec3(-6.5, 7.4, s0 + 40.0 * float(i)) - vec3(d, 0.0, s), Lb = vec3(6.6, 7.56, s1 + 40.0 * float(i)) - vec3(d, 0.0, s);
-      float ga = pow(max(dot(Rq, normalize(La)), 0.0), 600.0), gb = pow(max(dot(Rq, normalize(Lb)), 0.0), 600.0);
-      col += vec3(1.0, 0.62, 0.30) * (ga + gb) * 0.9 * gloss;
-      // >>> SOL halo plus large des lampadaires dans les flaques : on les voit même d'en haut
-      col += vec3(1.0, 0.60, 0.30) * (pow(max(dot(Rq, normalize(La)), 0.0), 45.0) + pow(max(dot(Rq, normalize(Lb)), 0.0), 45.0)) * 0.10 * D_MIROIR * rFlat;
-      // <<< SOL
-    }
-    // phares de la voiture du joueur
-    vec2 hr = vec2(s - uHero.x, d - uHero.y);
-    float cy = cos(uHero.z), sy = sin(uHero.z);
-    float fwdH = hr.x * cy + hr.y * sy, latH = -hr.x * sy + hr.y * cy;
-    float cone = smoothstep(2.0, 4.0, fwdH) * (1.0 - smoothstep(0.30 * fwdH + 0.8, 0.30 * fwdH + 2.2, abs(latH))) / (1.0 + fwdH * fwdH * 0.004);
-    col += alb * vec3(1.0, 0.94, 0.82) * cone * 0.55;
-  }
-  // <<< MONDES`, 'ROAD');
-  }
   if (ID === 'alpes') {
     t = rep(t, 'float vis = (1.0 - shP) * (1.0 - shC);', 'float vis = (1.0 - shP) * (1.0 - shC) * jourGalerie(vec2(s, d), 0.0, sunL, tEl);      // MONDES', 'ROAD');
   }
   return t;
-}
-export function adapteOcean(src) {
-  if (!GX) return src;
-  if (ID !== 'neon') src = rep(src, 'vec3 N = normalize(vec3(g.x * 0.85, 1.0, g.y * 0.85));', 'vec3 N = normalize(vec3(g.x * ' + (ID === 'lagon' ? '0.30' : '0.14') + ', 1.0, g.y * ' + (ID === 'lagon' ? '0.30' : '0.14') + '));      // MONDES : lac et rivière plus calmes, presque en miroir', 'OCEAN');
-  return rep(src, 'vec3 body = mix(vec3(0.20, 0.33, 0.30), vec3(0.035, 0.105, 0.125), sat(shallow));', 'vec3 body = ' + GX.eau + ';      // MONDES', 'OCEAN');
 }
 export function adapteOceanVS(src) {
   if (!GX) return src;
@@ -1774,6 +1638,10 @@ export function sideShader(cote, COMMON_SRC) {
 // fenêtres allumées la nuit, lumière des lampadaires sur les façades.
 const STYLES = `
   } else if (style == 12) {
+    ${ID==='canyon'?`
+    alb=sandstone(base,vPos,roof?.16:1.,dist,N);
+    alb*=.81+.19*smoothstep(0.,.22,y/H);
+    `:`
     // roche : strates, fissures, lichen ; neige ou herbe sur le dessus
     float st = vPos.y * (MONDE_ROCHE_STRATE) + fbm(vec2(u, y) * 0.09 + seed * 9.0) * 3.0;
     alb = base * (0.80 + 0.30 * fract(st) * (1.0 - far)) * (0.80 + 0.40 * vnoise(vec2(u, y) * 0.8 + seed * 20.0));
@@ -1781,6 +1649,7 @@ const STYLES = `
     float fis = 1.0 - smoothstep(0.0, 0.06, abs(vnoise(vec2(u * 0.4, y * 0.15) + seed * 7.0) - 0.5));
     alb *= 1.0 - 0.4 * fis * (1.0 - far);
     if (roof) alb = MONDE_ROCHE_DESSUS;
+    `}
   } else if (style == 13) {
     // chalet : planches horizontales brunies, fenêtres à croisillons et volets
     float pl = fract(y / 0.22);
@@ -1817,13 +1686,20 @@ const STYLES = `
     alb = frontal ? base : mix(vec3(0.02), base, c);
     if (abs(vNL.x) > 0.5) alb = mix(vec3(0.02), base, step(0.5, fract(u * 1.8 + y * 1.8)));
   } else if (style == 18) {
-    // enseigne lumineuse : lettres et bandes qui s'allument, bord vif
-    float k = floor(u / max(0.30, H * 0.25)) + floor(y / max(0.3, H * 0.33)) * 7.0;
-    float on = step(0.35, hash11(k + seed * 40.0 + floor(uTime * (0.6 + seed) + seed * 9.0) * 0.37));
-    float cadre = max(1.0 - smoothstep(0.06, 0.12, min(u, faceW - u)), 1.0 - smoothstep(0.06, 0.12, min(y, H - y)));
-    float lettre = step(0.25, fract(u / max(0.30, H * 0.25))) * step(0.2, fract(y / max(0.3, H * 0.33)) ) * step(0.4, hash11(k * 1.3 + seed));
-    alb = vec3(0.02);
-    neonE = base * (cadre * 2.2 + lettre * on * 3.0 + 0.25);
+    // Stacked neon arrows and a slatted sun. One phase per sign, soft
+    // intensity changes, no random frame-to-frame jumps.
+    vec2 z = vec2((u-0.5*faceW)/max(faceW,0.1),y/max(H,0.1));
+    float aa = min(0.14, 0.007+fw.x/max(faceW,0.1));
+    float bezel = 1.0-smoothstep(0.015,0.036+aa,abs(abs(z.x)-0.43));
+    float track = (z.y*4.0+0.47*abs(z.x));
+    float chevron = (1.0-smoothstep(0.059,0.096+aa,abs(fract(track)-0.42))) *
+        (1.0-smoothstep(0.245,0.28+aa,abs(z.x))) * (1.0-smoothstep(0.65,0.69,z.y));
+    float run = 0.74+0.26*cos(floor(track)*1.65+uTime*3.0+seed*12.0);
+    vec2 disc = vec2(z.x,(z.y-0.807)*H/max(faceW,0.1));
+    float emblem = (1.0-smoothstep(0.258,0.284+aa,length(disc)))*
+        max(smoothstep(-0.02,0.01,disc.y),smoothstep(0.23,0.43,fract(disc.y*13.0)));
+    alb = vec3(0.012,0.009,0.022);
+    neonE = base * (0.055+bezel*1.7+chevron*run*3.3) + emblem*mix(base,vec3(1.0,0.24,0.048),0.52)*2.8;
   } else if (style == 19) {
     // poutre de pont (pierre ou béton)
     alb = base * (0.8 + 0.3 * vnoise(vec2(u, y) * 1.5 + seed * 9.0));
@@ -1834,7 +1710,14 @@ const STYLES = `
     float on = abs(fract(u / 0.28) - 0.5) * 2.0;
     alb = base * (0.72 + 0.40 * mix(on, 0.5, far));
     alb = mix(alb, alb * vec3(0.75, 0.50, 0.35), smoothstep(0.55, 0.85, vnoise(vec2(u * 0.7, y * 0.12) + seed * 17.0)) * 0.6);
-    if (frontal) { float bar = (1.0 - smoothstep(0.02, 0.05, abs(fract(u / max(faceW, 0.1) * 4.0) - 0.5) - 0.45)); alb = mix(alb, vec3(0.08), bar * 0.6 * (1.0 - far)); }
+    if (!frontal && !roof) {
+      float bar = abs(fract(u/max(faceW,0.1)*4.0)-0.5);
+      float latch = (1.0-smoothstep(0.06,0.1+fw.y,abs(y-0.91)))*(1.0-smoothstep(0.24,0.31,bar));
+      float lock = max(latch,1.0-smoothstep(0.026,0.052+fw.x,bar));
+      alb *= 1.0-0.4*(1.0-smoothstep(0.012,0.041+fw.x,abs(u-0.5*faceW)))*(1.0-far);
+      alb = mix(alb,vec3(0.48,0.45,0.39),lock*(1.0-far));
+      spec += 0.32*lock*(1.0-far);
+    }
     alb *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.12, min(y, H - y)));
     if (roof) alb = base * 0.8;
   } else if (style == 21) {
@@ -1862,7 +1745,7 @@ const STYLES = `
     alb = mix(alb, vec3(0.25, 0.24, 0.23), 1.0 - smoothstep(0.9, 1.0, y));
     if (roof) alb = base * 0.7;
 `;
-// >>> ENV-A styles de boîtes animées (fragment) : 23 aile de moulin ou pale, 24/26 pièce mobile (émissive si couleur > 1), 25 feu clignotant
+// >>> ENV-A styles de boîtes animées (fragment) : 23 pale, 24/26 pièce mobile (émissive si couleur > 1), 25 feu clignotant
 // (p0 : clignotements par seconde ; p1 > 0 : part du temps allumé, p1 <= 0 : pulsation douce)
 const STYLES_ENV_A = `
   } else if (style == 23) {
@@ -1876,18 +1759,28 @@ const STYLES_ENV_A = `
     }
   } else if (style == 24 || style == 26) {
     alb = base * (0.88 + 0.2 * vnoise(vec2(u, y) * 2.5 + seed * 17.0));
+    ${ID==='port'?`
+    if(style==24 && !roof && H>2.56 && H<2.6){
+      float ridge=.5+.5*cos(u*23.);
+      float edge=min(min(u,faceW-u),min(y,H-y));
+      alb*=mix(.51,.75+.43*ridge,smoothstep(.054,.148,edge))*(1.-.14*vnoise(vec2(u*3.,y*.39)));
+    }`:''}
     if (max(base.r, max(base.g, base.b)) > 1.0) { alb = vec3(0.02); neonE = base; }
-  } else if (style == 27) {
-    // corps de moulin fuselé : bardeaux ou chaume en lignes verticales, petites fenêtres
-    alb = base * (0.70 + 0.45 * vnoise(vec2(u * 6.0, y * 0.4) + seed * 9.0)) * (0.85 + 0.2 * smoothstep(0.0, 0.3, fract(u / 0.35)));
-    float fe = rectM(vec2(mod(u, max(faceW, 0.1)) - faceW * 0.5, mod(y, 3.6)), vec2(-0.35, 1.2), vec2(0.35, 2.2), fw);
-    alb = mix(alb, vec3(0.80, 0.76, 0.66), fe * 0.25);
-    glass = fe * 0.8; gcol = glassCol(I, N, seed, vec3(1.0), 0.1);
   } else if (style == 25) {
     float fb = fract(uTime * vPar.x + seed * 7.0);
     float on = vPar.y > 0.0 ? step(fb, vPar.y) : 0.5 + 0.5 * sin(6.2832 * fb);
     alb = vec3(0.03);
     neonE = base * (0.12 + 5.0 * on);
+  } else if (style == 29) {
+    vec2 t = vec2(u-faceW*0.5,y-H*0.5);
+    float f = min(0.2, max(fw.x,fw.y)+0.008);
+    float border = abs(min(1.75-abs(t.x),0.84-abs(t.y)));
+    float route = min(abs(t.x-0.31),abs(t.x+0.31));
+    float stem = max(route-0.055,abs(t.y)-0.53);
+    float head = max(abs(route+(t.y-0.47)*0.75)-0.073,abs(t.y-0.34)-0.20);
+    float ink = 1.0-smoothstep(0.0,f,min(border-0.026,min(stem,head)));
+    alb = mix(base,vec3(0.92,0.91,0.82),ink);
+    neonE = alb*0.18;
 `;
 // <<< ENV-A
 export function adapteBox(src) {
@@ -1898,14 +1791,13 @@ export function adapteBox(src) {
     t = rep(t, 'if (iSize.w > 8.5) l.xz *= (1.0 - aPos.y);', 'if (iSize.w > 8.5 && (iSize.w < 9.5 || abs(iSize.w - 14.0) < 0.5)) l.xz *= (1.0 - aPos.y);      /* DEMAIN-CARREFOURS : grilles (10) et vitres (11) restent droites */\n  else if (abs(iSize.w - 12.0) < 0.5) l.xz *= 1.0 - 0.22 * aPos.y;      // MONDES : toits en pente, rochers un peu évasés', 'BOX_VS');
     // style 19 : poutre inclinée (cisaillée le long de s, pente dans iRoad.z), pour les arcs des ponts
     t = rep(t, 'vec3 wp = iPosTh.xyz + fw * l.x + vec3(0.0, l.y, 0.0) + rt * l.z;', 'vec3 wp = iPosTh.xyz + fw * l.x + vec3(0.0, l.y + (abs(iSize.w - 19.0) < 0.5 ? l.x * iRoad.z : 0.0), 0.0) + rt * l.z;      // MONDES : poutre inclinée', 'BOX_VS');
-    // >>> ENV-A boîtes animées (mondes ENV-A) : 23 rotor (ailes de moulin, pales d'éolienne : tourne dans le plan route-verticale autour
+    // >>> ENV-A boîtes animées (mondes ENV-A) : 23 rotor (pales : tourne dans le plan route-verticale autour
     // du centre de la boîte, vitesse p0 rad/s, phase p1 ; phase + 10 : pivot à l'abscisse de la boîte, la pale part de là) ; 24 glissière (le long de la route : p1 > 0 boucle de longueur p1 à p0 m/s,
     // p1 < 0 va-et-vient d'amplitude -p1) ; 25 feu clignotant (fragment) ; 26 monte et descend (amplitude p1, pulsation p0).
     if (ENV_A) {
       t = rep(t, 'uniform mat4 uViewProj;\n', 'uniform mat4 uViewProj;\nuniform float uTime;      // ENV-A\n', 'BOX_VS');
       t = rep(t, '  vPos = wp;\n', `  // >>> ENV-A
   vec3 nrmA = aNrm;
-  if (abs(iSize.w - 27.0) < 0.5) { l.xz *= 1.0 - 0.32 * aPos.y; wp = iPosTh.xyz + fw * l.x + vec3(0.0, l.y, 0.0) + rt * l.z; }      // tour fuselée
   if (iSize.w > 22.5 && iSize.w < 26.5) {
     float spA = iRoad.z, paA = iRoad.w;
     if (iSize.w < 23.5) {
@@ -1930,6 +1822,14 @@ export function adapteBox(src) {
       t = rep(t, 'vN = fw * aNrm.x + vec3(0.0, aNrm.y, 0.0) + rt * aNrm.z;', 'vN = fw * nrmA.x + vec3(0.0, nrmA.y, 0.0) + rt * nrmA.z;      // ENV-A', 'BOX_VS');
     }
     // <<< ENV-A
+    // Les traits de l'ancien panneau restent dans la géométrie cassable.
+    t = rep(t, 'vCol = iCol;', `vCol = iCol;
+  if (iSize.w == 6.0 && iRoad.z == -29.0) {
+    vSize.w = 29.0;
+    vCol.rgb = ${ID==='aurore'?'vec3(0.02, 0.10, 0.28)':'vec3(0.02, 0.16, 0.07)'};
+  }`, 'BOX_VS');
+    t = rep(t,'gl_Position = uViewProj * vec4(wp, 1.0);',
+      'gl_Position = iSize.w == 6.0 && iRoad.z == -30.0 ? vec4(2.,2.,2.,1.) : uViewProj * vec4(wp, 1.0);', 'BOX_VS');
     return t;
   }
   if (false) t = rep(t, 'if (iSize.w > 8.5) l.xz *= (1.0 - aPos.y);', 'if (iSize.w > 8.5 && (iSize.w < 11.5 || abs(iSize.w - 14.0) < 0.5)) l.xz *= (1.0 - aPos.y);\n  else if (abs(iSize.w - 12.0) < 0.5) l.xz *= 1.0 - 0.22 * aPos.y;      // MONDES : toits en pente, rochers un peu évasés', 'BOX_VS');
@@ -1938,14 +1838,50 @@ export function adapteBox(src) {
   // >>> ENV-A conteneurs du port : montants d'angle, longerons, grand logo peint sur un conteneur sur trois, coulures, poussière en bas
   const CONT_ENV_A = ID !== 'port' ? '' : `
     if (!roof) {
+      // La pontée est une pile de caisses de 2,60 m, même sur une seule primitive.
+      float row=floor(y/2.6),height=mod(y,2.6);
+      float joiner=abs(height-1.3);
+      float seam=smoothstep(1.18-fw.y,1.289+fw.y,joiner);
+      float corner=1.-smoothstep(.09,.144+fw.x,min(u,faceW-u));
+      float rain=texture(uGrain,vec2(u*.3,height*.043)+seed).r;
+      float shade=hash21(vec2(row,seed*6.7));
+      float billow=cos(u*22.44);
+      float detail=1.-smoothstep(.029,.202,fw.x);
+      float worn=smoothstep(.48,.76,rain+.34*max(corner,seam));
+      if(H>3.)alb=mix(alb,shade>.65?alb.bgr:vec3(.135,.205,.21),.38*step(.47,shade));
+      alb*=1.+detail*(.26*billow+.34*(rain-.5))-.5*seam-.31*corner;
+      alb=mix(alb,vec3(.29,.106,.052),worn*.51*detail);
+      // Les deux lèvres du même pli n'attrapent pas la lumière en même temps.
+      float fold=sin(u*22.44);
+      vec4 scar=texture(uGrain,vec2(.56*u,.073*height)+shade)-.5;
+      float pit=smoothstep(.16,.34,scar.a+.27*scar.r+.20*seam);
+      float edgeFold=smoothstep(.65,.98,abs(fold));
+      float cornerLock=lineM(min(u,faceW-u)-.099,.035,fw.x)*lineM(joiner-1.18,.049,fw.y);
+      alb=mix(alb,vec3(.119,.05,.026),.75*pit*detail);
+      alb=mix(vec3(dot(alb,vec3(.28,.51,.21))),alb,.79);
+      alb*=.61+detail*(.23*fold+scar.r*.56)-.31*cornerLock;
+      alb*=mix(vec3(.57,.585,.63),vec3(1.),smoothstep(.035,.55,height));
+      spec+=detail*(.04+.31*edgeFold)*(1.-pit);
+      if(frontal)N=normalize(N+fwA*fold*.52*detail);
       float bord = 1.0 - smoothstep(0.10, 0.16 + fw.x, min(u, faceW - u));
       float lon = 1.0 - smoothstep(0.10, 0.14 + fw.y, min(y, H - y));
       alb = mix(alb, base * 0.55, max(bord, lon) * 0.8 * (1.0 - far));
-      if (!frontal && fract(seed * 3.7) < 0.35) {
-        float lg = rectM(vec2(u, y), vec2(faceW * 0.18, H * 0.42), vec2(faceW * 0.82, H * 0.78), fw);
-        float lettre = step(0.35, fract(u / 0.9)) * step(0.5, hash11(floor(u / 0.9) + seed * 31.0) + 0.3);
-        vec3 lc = fract(seed * 11.3) < 0.5 ? vec3(0.85, 0.84, 0.80) : vec3(0.06, 0.06, 0.07);
-        alb = mix(alb, lc, lg * mix(lettre, 0.5, far) * 0.9);
+      if (frontal && fract(seed*3.7+row*.76)<0.32) {
+        vec2 q = vec2(u-faceW*0.5,height-1.34);
+        float width = max(fw.x,fw.y);
+        float diamond = abs(q.x)+1.43*abs(q.y);
+        float stamp = 1.0-smoothstep(0.094,0.132+width,abs(diamond-0.89));
+        float fins = 1.0-smoothstep(0.09,0.11+width,abs(mod(q.y+0.175,0.35)-0.175));
+        fins *= smoothstep(1.18,1.25,diamond)*(1.0-smoothstep(3.0,3.1+width,diamond))*(1.0-smoothstep(0.46,0.52,abs(q.y)));
+        // Trois armateurs. Un couchant rayé, une vague ou le losange ailé.
+        float owner=fract(seed*17.34+row*.217);
+        float sun=1.-smoothstep(.69-width,.73+width,length(q*vec2(.79,1.)));
+        float stripe=lineM(fract(q.y*4.)-.5,.29,width*2.);
+        float sea=lineM(q.y-.29*sin(q.x*3.)+.11,.11,width);
+        float wake=lineM(q.y-.29*sin(q.x*3.)-.26,.08,width);
+        float wave=max(sea,wake)*(1.-smoothstep(1.87,2.+width,abs(q.x)));
+        float icon=owner<.33?wave:owner<.66?sun*stripe:max(stamp,fins);
+        alb=mix(alb,vec3(.71,.657,.586),icon*.79*(1.-far)*(1.-.63*pit));
       }
       float num = rectM(vec2(u, y), vec2(faceW - 1.6, H - 0.55), vec2(faceW - 0.35, H - 0.3), fw) * step(fract(seed * 5.1), 0.6);
       alb = mix(alb, vec3(0.80), num * 0.6 * (1.0 - far));
@@ -1959,15 +1895,56 @@ export function adapteBox(src) {
   if (MONDE.nuit || GX.nuit) nuit = `
   // >>> MONDES la nuit : fenêtres allumées au hasard, lumière des lampadaires et des vitrines sur les façades
   if ((style <= 3 || style == 13 || style == 21) && !roof) {
-    vec2 wc = vec2(floor(u / 1.6), floor(y / 3.3));
+    float story=style==2?3.6:style==1?3.2:3.3;
+    vec2 wc = vec2(floor(u / (style==2?4.8:3.3)), floor(y / story));
     float h = hash21(wc + seed * 91.0);
     float lit = mix(step(style == 2 || style == 3 ? 0.52 : 0.40, h), 0.4, far) * step(style >= 13 ? 0.6 : 3.2, y);
     vec3 wl = h > 0.93 ? vec3(0.55, 0.75, 1.0) : h > 0.86 ? couleurNeon(h * 60.0) * 0.6 : vec3(1.0, 0.70, 0.40);
     float rideau = (0.55 + 0.45 * vnoise(vec2(u * 2.0, y * 0.8) + seed * 13.0)) * (0.55 + 0.6 * smoothstep(0.2, 2.6, mod(y, 3.3))) * (0.7 + 0.3 * step(0.5, fract(u / 0.8 + h * 3.0)));
-    col += glass * lit * wl * mix(rideau, 0.75, far) * (style >= 2 ? 0.38 : 0.6);
-    if (style <= 3) col += glass * step(y, 3.0) * mix(vec3(1.0, 0.75, 0.48), couleurNeon(floor(vSD.x / 7.0) * 3.0 + 1.0), 0.45) * 1.1 * step(0.3, hash11(floor(vSD.x / 7.0) * 1.9 + 4.0));
+    float level=mod(y,story);
+    float shade=1.-smoothstep(1.62+1.56*h,1.73+1.56*h,level)*step(.69,h)*.64;
+    float shadeBar=1.-.47*lineM(level-1.46,.032,fw.y)*(1.-far);
+    float rim=1.-.38*smoothstep(story-.92,story,level);
+    float fill=style==2?.46+.48*hash21(wc+17.9):.83;
+    if(dist<115. && uQ>.5){
+      float offset=mod(u+h*6.1,2.54);
+      float venetian=.5+.5*cos(56.*level+.22*offset);
+      shade*=1.-(.21+.41*venetian)*step(h,.72)*(1.-smoothstep(.011,.080,fw.y));
+      float lamp=lineM(level-(story-.76),.042,fw.y)*lineM(offset-1.27,.51,fw.x);
+      col+=wl*lit*lamp*glass*.54*step(.7,h)*(1.-far);
+    }
+    col += glass * lit * wl * mix(rideau*rim*shade*shadeBar,.58,far) * fill * (style >= 2 ? 0.33 : 0.54);
+    if (style <= 3) col += glass * (style<=1 && frontal && vNL.z>.5 && vSD.y< -10.?smoothstep(95.,154.,dist):1.) * step(y, 3.0) * mix(vec3(1.0, 0.75, 0.48), couleurNeon(floor(vSD.x / 7.0) * 3.0 + 1.0), 0.45) * 0.41 * step(0.3, hash11(floor(vSD.x / 7.0) * 1.9 + 4.0));
   }
   col += alb * eclairage(vSD.x, vSD.y, vPos.y, N, vPar.z);
+  ${ID==='port'?`
+  if((style==6 || style==24) && !roof && H>1.08 && faceW>.5 && dist<113.){
+    vec4 patina=texture(uGrain,vec2(u*.415,y*.045)+seed)-.5;
+    float grunge=patina.r+patina.a*.58+.28*(1.-smoothstep(.04,.9,y));
+    float rivet=lineM(abs(mod(y+.22,.44)-.22),.015,fw.y)*
+      lineM(min(u,faceW-u)-.082,.013,fw.x);
+    float strut=lineM(min(u,faceW-u)-.093,.046,fw.x);
+    float rust=smoothstep(.12,.365,grunge+.16*strut);
+    vec3 metal=col*(.77+.52*patina.r-.29*strut)+vec3(.052,.045,.031)*rivet;
+    metal=mix(metal,vec3(.121,.048,.025),rust*.73);
+    col=mix(col,metal,1.-smoothstep(53.,113.,dist));
+  }`:''}
+  ${ID==='neon'?`
+  if(style<=3 && !roof && vSD.y< -10. && y<11. && dist<108.){
+    float uSign=abs(mod(vSD.x+7.,14.)-7.);
+    float streetFace=frontal && vNL.z>.5 && vSD.y> -16. ? 1. : .065;
+    float bounce=1./(1.+1.38*abs(y-3.59)+.087*uSign*uSign);
+    float lamp=1./(1.+3.*abs(y-2.87)+2.*pow(abs(mod(vSD.x,3.22)-1.61),2.));
+    vec4 stucco=texture(uGrain,vec2(u*.12,y*.057)+seed)-.5;
+    float stone=clamp(.93+stucco.a+.67*stucco.r,.42,1.24);
+    vec3 tint=vec3(1.13,.055,.43)*bounce + vec3(.60,.196,.034)*lamp;
+    col+=tint*(.28+alb)*mix(stone,.39,glass)*(1.-smoothstep(62.,108.,dist))*.85*streetFace;
+  }`:''}
+  if (style==6 && vSD.y>12.4 && vSD.y<27.3 && vPos.y>8.7 && vPos.y<11.7) {
+    float bay = abs(mod(vSD.x+4.0,8.0)-4.0);
+    float strip = (1.0-smoothstep(0.13,0.19+fw.y,abs(vPos.y-10.78)))*(1.0-smoothstep(2.2,2.4,bay));
+    col += vec3(0.045,0.49,0.83)*strip*(1.15+0.35*cos(0.038*vSD.x-uTime));
+  }
   // <<< MONDES`;
   t = rep(t, '  col = mix(col, gcol, sat(glass));\n', '  col = mix(col, gcol, sat(glass));\n' + nuit + '\n  col += neonE;      // MONDES\n', 'BOX_FS');
   return t;
@@ -2014,6 +1991,22 @@ export function adapteCarMesh(src) {
   let t = src;
   t = t.split('(0.015 + 5.5 * uCarState.x)').join('(0.85 + 5.5 * uCarState.x)');
   t = rep(t, 'col = e0 * Fg * 0.92 + SUN_E * sunSpec * vis * 0.6;', 'col = e0 * Fg * 0.92 + SUN_E * sunSpec * vis * 0.6;\n    if (m > 5.5 && p.z > 1.6) { col += vec3(1.0, 0.92, 0.78) * 3.5; alpha = max(alpha, 0.6); }      // MONDES : phares allumés', 'CARMESH');
+  if (ID === 'neon') {
+    // Opposing signs in Neon Bay. Their strip reflections follow the road
+    // frame as the body rotates. Reuse the existing coat samples on mobile.
+    const endPaint = 'col = mix(col, nu * 1.25, eclat * 0.8);\n    }';
+    t = rep(t, endPaint, endPaint + `
+    vec2 across = vec2(cos(uCarRoad.z), -sin(uCarRoad.z));
+    float side = dot(R.xz,across);
+    vec3 windowLight = mix(vec3(0.10,0.81,1.0), vec3(1.00,0.16,0.49), smoothstep(-0.25,0.35,side));
+    float sky = clamp(0.52+0.48*nW.y,0.0,1.0);
+    float fascia = 1.0-smoothstep(0.02,0.16+rough*0.12,abs(R.y-0.32*abs(side)));
+    float bounce = 0.066+0.104*sky+0.056*abs(dot(nW.xz,across));
+    col += aoR * (alb * vec3(0.54,0.85,0.72)*bounce
+        + windowLight * (0.058*rim+fascia*(0.04+0.34*rim)*side*side)*(1.0-0.55*rough)
+        + min(e2, vec3(0.65)) * (0.06+0.12*rim));
+`, 'CARMESH');
+  }
   return t;
 }
 // <<< MONDES

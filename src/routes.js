@@ -53,10 +53,6 @@ export const ROUTES = {
   // farineux, bande rugueuse sur la rive, plots
   canyon: { huile: 0.25, fissures: 0.85, joints: 0.9, gomme: 0.55, regards: 0, cHuile: [0.030, 0.022, 0.018], /* SOL */ ton: [1.10, 0.97, 0.88], age: 0.75, agg: 0.8, serpents: 0.45, ornieres: 0.2, poussiere: [0.62, 0.36, 0.22], pq: 1.0, pl: 1.6, voile: 0.35, mat: 0.3,
     usure: 0.7, cAxe: [0.55, 0.40, 0.12], cRive: [0.52, 0.48, 0.42], vibrante: 1, zebre: 0 },
-  // TULIP POLDER : enrobé drainant gris clair et mat, tout le marquage blanc : axe double avec bande verte, rives en tirets courts,
-  // dents de requin aux carrefours, pas de plots
-  polder: { huile: 0.30, fissures: 0.25, joints: 0.35, gomme: 0.35, regards: 1, /* SOL */ ton: [0.98, 1.0, 1.0], age: 0.25, agg: 0.55, serpents: 0.0, mat: 0.45, ornieres: 0.1, poussiere: [0.30, 0.30, 0.22], pq: 0.35, pl: 0.7,
-    axe: 2, cAxe: [0.52, 0.52, 0.50], tiret: [9, 3], rive: 1, usure: 0.25, plots: 0, dents: 1, zebre: 2 },
 };
 export const RT = Object.assign({}, NEUTRE, ROUTES[MONDE.id] || {});
 
@@ -103,10 +99,10 @@ export const NIV_ROUTES = {
   2: { depart: 430, monde: 'port', j: 2, mi: 1, tracer: 1, courbes: [[330, 80, -0.0046], [170, 80, 0.0046]], marque: 0 },      // GATE QUEUE : chicane entre les conteneurs
   3: { depart: 470, monde: 'canyon', j: 2, mi: 1, tracer: 1, courbes: [[400, 70, 0.0045], [255, 70, -0.0045]], marque: 0 },     // BRIDGE JAM : S, puis 200 m droits sur le pont
   4: { depart: 400, monde: 'cote', j: 3, tracer: 1, courbes: [[350, 70, 0.0042], [210, 70, -0.0042], [-150, 70, 0.0025]], marque: 2, soleil: [205, 34] },   // WORK ZONE : longue ligne droite vers le chantier, plein jour
-  5: { depart: 420, monde: 'polder', j: 2, tracer: 0, courbes: [[320, 110, 0.0030], [150, 70, -0.0047]], marque: 4 },           // TULIP RING : courbe qui ouvre l'anneau
+  5: { depart: 420, monde: 'port', j: 3, tracer: 1, courbes: [[320, 110, 0.0030], [150, 70, -0.0047]], marque: 4 },           // DOCKSIDE RING : courbe qui ouvre l'anneau
   6: { depart: 400, monde: 'neon', j: 2, tracer: 1, courbes: [[300, 95, -0.0034], [150, 60, 0.0054]], marque: 1 },              // NIGHT LINE : grande courbe sous la voie rapide
   7: { depart: 520, monde: 'canyon', j: 3, tracer: 1, courbes: [[300, 40, 0.0055], [190, 70, -0.0055], [95, 30, 0.0055], [-115, 55, 0.0048]], marque: 0, soleil: [115, 38] },   // SWITCHBACK T : lacets, puis la route casse après le T
-  8: { depart: 540, monde: 'polder', j: 4, tracer: 1, courbes: [], marque: 3, soleil: [292, 5] },                        // HEAD-ON STORM : digue toute droite, soleil couchant
+  8: { depart: 540, monde: 'neon', j: 5, tracer: 1, courbes: [], marque: 3, soleil: [292, 5] },                        // NIGHT CONVOY : avenue toute droite, soleil couchant
 };
 // circulation d'ambiance des niveaux : vitesses multipliées, part de chauffards (bien plus vite) et de conducteurs qui louvoient
 export const TRAFIC_NIV = { vit: 1.3, fous: 0.16, vFou: [1.45, 1.75], louvoie: 0.22, amp: [0.25, 0.6] };

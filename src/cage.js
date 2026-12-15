@@ -132,9 +132,10 @@ export function cageOff(C, x, y, z, o) {
 // Uniformes du nuanceur (12 nombres) : uCage0 (gauche : profondeur, z ; droite : profondeur, z), uCage1 (toit gauche, toit droit,
 // vrille, nez), uCage2 (nez de côté, queue, pas, 1 si active).
 export function cagePose(prog, X) {
+  if (!CAGE_ON) return;
   /* >>> CAGE engins : échelle du repère */ if (X && X.g) { const S = cageEchelle(X.g); prog.set('uCageS', S[0], S[1], S[2], S[3]); } /* <<< CAGE */
   const C = X && X.dm && X.dm.cage;
-  if (!CAGE_ON || !C || !C.on || window.__cageVue === 0) { prog.set('uCage2', 0, 0, 1, 0); return; }      // __cageVue = 0 : essais avant/après sur la même scène
+  if (!C || !C.on || window.__cageVue === 0) { prog.set('uCage2', 0, 0, 1, 0); return; }      // __cageVue = 0 : essais avant/après sur la même scène
   const M = window.__cageMask === undefined ? 15 : window.__cageMask;      // essais : 1 flancs, 2 toit, 4 nez, 8 queue
   const K = window.__cageK || 1, f = M & 1 ? K : 0, t = M & 2 ? K : 0, n = M & 4 ? K : 0, q = M & 8 ? K : 0;
   prog.set('uCage0', C.d.gauche * f, C.zg, C.d.droite * f, C.zd);
@@ -142,7 +143,12 @@ export function cagePose(prog, X) {
   prog.set('uCage2', C.nezX * n, C.queue * q, window.__cagePas || C.pas, 1);
 }
 
-export const CAGE_GLSL = `
+// Un état constant permet au pilote d'éliminer la déformation optionnelle
+// de chaque pas du tracé lorsque le jeu utilise seulement les bosses.
+export const CAGE_GLSL = !CAGE_ON ? `
+const vec4 uCage2 = vec4(0.0, 0.0, 1.0, 0.0);
+vec3 cageOff(vec3 p){ return vec3(0.0); }
+` : `
 uniform vec4 uCage0;      // CAGE flanc gauche : profondeur, z ; flanc droit : profondeur, z
 uniform vec4 uCage1;      // CAGE pavillon gauche, pavillon droit, vrille, nez qui plonge
 uniform vec4 uCage2;      // CAGE nez de côté, queue, pas de marche, 1 si active

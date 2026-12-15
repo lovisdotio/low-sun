@@ -1,18 +1,19 @@
 // Run each take through a fresh instance of the actual game in the supplied Node harness.
+import {useArchiveClock} from './archive-clock.js';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {boot} from '../tests/sandbox.mjs';
 const ROOT=fileURLToPath(new URL('./',import.meta.url));
-const worlds=['cote','port','canyon','cote','polder','neon','canyon','polder'];
+const worlds=['cote','port','canyon','cote','port','neon','canyon','neon'];
 const candidates=[
   ['cote',550], [2,2.65], ['canyon',707], [8,'vise'], ['neon',3400], [1,1.2],
   [6,'vise'],[2,'vise'],[7,.3],[3,1.2],[5,.3],[6,1.95],
   ['port',1100],['neon',550],['canyon',7320],[1,3.25],[8,.3],[7,4.85],
   [1,1.6],[2,2.3],[3,.95],[4,-1.72],[5,.64],[6,1.6],[7,.56],[8,-.9],
   [1,2.4],[2,1.73],[3,-1.8],[4,.34],[5,1.63],[6,1.12],[7,1.66],[8,1.71],
-  ['cote',1020],['neon',1780],['canyon',1370],['port',860],['polder',2640],
+  ['cote',1020],['neon',1780],['canyon',1370],['port',860],
   [8,2.2],[6,2.33],[1,1.84]
 ];
 const args=([n,line])=>typeof n==='string'?'monde='+n+'&demo=1&s0='+line:
@@ -22,6 +23,7 @@ const fix=x=>+x.toFixed(3);
 async function drive(id,full){
  const query=config+args(candidates[id]);
  const game=await boot(query,false,false,true),{world,cam,crash:c,score}=game,b=c.pb;
+ if(cmd==='archive')useArchiveClock(c);
  let hit=0,height=0,top=0,roll=0,cars=0,near=0,front=0,speed=0,frag=0,frame=0;
  const cuts=[],trace=[],impacts=[];
  const fn=c.onImpact;
@@ -56,7 +58,7 @@ async function drive(id,full){
  return stats;
 }
 const [cmd,num]=process.argv.slice(2);
-if(cmd==='run'||cmd==='check')console.log(JSON.stringify(await drive(+num,cmd==='check')));
+if(cmd==='run'||cmd==='check'||cmd==='archive')console.log(JSON.stringify(await drive(+num,cmd==='check')));
 else{
  for(let id=0;id<candidates.length;id++){
   const r=spawnSync(process.execPath,[ROOT+'takes.mjs','run',String(id)],{encoding:'utf8',timeout:50000});

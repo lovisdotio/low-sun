@@ -3,3 +3,6 @@
 .env*
 node_modules
 Focal-Upright-VF_wght.ttf
+/capture/telemetry/
+/capture/telemetry2/
+/capture/low-sun-30.wav

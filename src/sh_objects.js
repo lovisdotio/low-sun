@@ -1,3 +1,7 @@
+import { SURFACES } from './sh_surfaces.js';
+import { MONDE } from './monde.js';
+import { STONE } from './sh_stone.js';
+import {SHOP, WINDOWS} from './sh_shop.js';
 // Boîtes instanciées (immeubles, murets, haies, parasols), palmiers, passants, ombres portées.
 import { HEAD, COMMON } from './sh_common.js';
 // >>> MONDES
@@ -54,7 +58,7 @@ void main(){
 }
 `);      // MONDES
 
-export const BOX_FS = adapteBox(HEAD + COMMON + `
+export const BOX_FS = adapteBox(HEAD + COMMON + (MONDE.id==='canyon'?STONE:'') + `
 in vec3 vPos;
 in vec3 vL;
 in vec3 vNL;
@@ -152,6 +156,7 @@ vec3 accentCol(float i){
   return vec3(0.75, 0.42, 0.52);
 }
 
+${SHOP}
 void main(){
   vec3 toF = vPos - uCam;
   float dist = length(toF);
@@ -174,7 +179,7 @@ void main(){
   // >>> RÉALISME rayon de vue dans le repère de la façade : le long de u, vertical, vers l'intérieur
   vec3 fwA = vec3(sin(vPar.z), 0.0, cos(vPar.z)), rtA = vec3(cos(vPar.z), 0.0, -sin(vPar.z));
   vec3 dFac = frontal ? vec3(dot(I, fwA), I.y, -sign(vNL.z) * dot(I, rtA)) : vec3(dot(I, rtA), I.y, -sign(vNL.x) * dot(I, fwA));
-  float roomK = uQ * (1.0 - smoothstep(0.10, 0.35, max(fw.x, fw.y)));      // près seulement, et pas sur téléphone
+  float roomK = uQ * uSunDisk * (1.0 - smoothstep(0.10, 0.35, max(fw.x, fw.y)));      // près seulement, et pas sur téléphone
   vec3 sFac = frontal ? vec3(dot(uSunDir, fwA), uSunDir.y, sign(vNL.z) * dot(uSunDir, rtA)) : vec3(dot(uSunDir, rtA), uSunDir.y, sign(vNL.x) * dot(uSunDir, fwA));
   float embK = 1.0 - smoothstep(0.06, 0.20, max(fw.x, fw.y));      // l'embrasure se fond au loin
   float tEl0 = sunTanEl() / max(sFac.z / length(uSunDir.xz), 0.2);      // ombre sous un appui : hauteur par mètre de saillie
@@ -186,6 +191,27 @@ void main(){
   float spec = 0.0;
   vec3 gEmisV = vec3(0.0);      // DEMAIN-VOITURES feux allumés des voitures lointaines
 
+  // Enduit, pierre de soubassement, joints des travées. Mesures en mètres.
+  if (style<=3 && dist<145.) {
+    vec2 uv=roof?vL.xz:vec2(u,y);
+    vec4 grit=texture(uGrain,uv*.281+seed)-.5;
+    vec4 wash=texture(uGrain,uv*vec2(.102,.017)-seed)-.5;
+    float damp=1.-smoothstep(0.,1.36,y);
+    float exposure=1.-smoothstep(55.,145.,dist);
+    base*=1.+exposure*(.27*grit.r+.18*grit.a+.42*wash.r-.21*damp);
+    if(style<2 && !roof){
+      float plinth=1.-smoothstep(1.08-fw.y,1.12+fw.y,y);
+      float stone=1.-smoothstep(.004,.013+fw.y,abs(mod(y+.18,.36)-.18));
+      float vertical=1.-smoothstep(.004,.012+fw.x,abs(mod(u+.58*floor(y/.36),1.16)-.58));
+      float column=abs(mod(u+.87,1.74)-.87);
+      float joint=lineM(column,.009,fw.x);
+      float run=1.-smoothstep(.0,1.16,H-y);
+      float weather=.86+.14*smoothstep(.0,.26,min(u,faceW-u));
+      base*=mix(vec3(1.),vec3(.78,.758,.73),plinth);
+      base*=mix(1.,weather*(1.-.22*max(stone,vertical)*plinth-.106*joint-.26*run*(.47+wash.a)),exposure*embK);
+      N=normalize(N+vec3((frontal?fwA:rtA)*grit.g+vec3(0.,grit.b,0.))*.123*embK);
+    }
+  }
   if (style == 0 && !roof) {
     // petit immeuble pastel : bandeaux, casquettes blanches, fenêtres à cadre
     float fh = 3.3;
@@ -293,8 +319,14 @@ void main(){
     // <<< RÉALISME
     vec3 g = glassCol(I, N, gs * 0.6, base * 1.25, 0.26);
     g = mix(g, g * 0.55 + base * 0.05, span);
-    gcol = g;
-    glass = (1.0 - mullV * 0.85) * (1.0 - crown);
+    float frameH=lineM(fy-.86,.058,fw.y);
+    float floorMask=lineM(fy-.17,.145,fw.y);
+    float blind=step(.66,gs)*smoothstep(2.05+gs,2.12+gs,fy);
+    float tint=hash21(vec2(floor(u/4.8),fl)+seed*13.);
+    gcol = mix(g*(.79+.29*tint),vec3(.23,.221,.181),blind*.6);
+    gcol*=1.-.37*span;
+    float frame=max(mullV*.89,max(frameH*.96,floorMask*.82)*(1.-far));
+    glass = (1.0 - frame) * (1.0 - crown);
     alb = mix(vec3(0.20, 0.21, 0.22), vec3(0.62, 0.61, 0.59), crown);
   } else if (style == 3 && !roof) {
     // tour à balcons blancs
@@ -413,11 +445,22 @@ void main(){
     glass = 1.0; gcol = cc;
   // <<< DEMAIN-VOITURES
   } else if (style == 10) {
-    float per = max(0.13, fw.x * 5.0);
-    float bar = 1.0 - smoothstep(0.10, 0.15, abs(fract(u / per) - 0.5));
-    float rail = max(step(H - 0.07, y), step(y, 0.05));
-    if (!roof && max(bar, rail) < 0.5) discard;
-    alb = base;
+    float rail=max(step(H-.07,y),step(y,.05));
+    if(vPar.x>1.5 && H>2.1) {
+      // Grillage losangé. Le détail disparaît progressivement avant que
+      // les fils se mettent à scintiller derrière les voitures.
+      vec2 grid=abs(fract(vec2(u+y*.73,u-y*.73)*5.6)-.5);
+      float detail=1.-smoothstep(.036,.125,fw.x+fw.y);
+      float bars=1.-step(.05*detail,min(grid.x,grid.y));
+      float post=1.-step(.055,min(u,faceW-u));
+      if(!roof && max(max(rail,bars),post)<.5)discard;
+      alb=base*(.51+.43*max(bars,rail));
+    } else {
+      float per=max(.13,fw.x*5.);
+      float bar=1.-smoothstep(.10,.15,abs(fract(u/per)-.5));
+      if(!roof && max(bar,rail)<.5)discard;
+      alb=base;
+    }
   } else if (style == 8) {
     float st = abs(fract(vL.x / 0.62) - 0.5) * 2.0;
     alb = mix(base, vec3(0.80, 0.78, 0.74), smoothstep(0.5 - fw.x * 3.2, 0.5 + fw.x * 3.2, st));
@@ -426,6 +469,7 @@ void main(){
     alb *= mix(0.80, 1.0, smoothstep(0.0, 0.35, y));
   }
 
+  ${WINDOWS}
   // >>> CASSE rez-de-chaussée cassé : vitrine explosée (l'ouverture reste, noire) ou mur éventré (bord déchiqueté, maçonnerie à nu)
   if (style <= 1 && frontal && vNL.z > 0.5 && y < 3.6) {
     for (int i = 0; i < 8; i++) {
@@ -453,10 +497,13 @@ void main(){
   float ndl = max(dot(N, uSunDir), 0.0);
   float vis = 1.0;
   if (ndl > 0.0 && vSD.y < 8.0) vis = 1.0 - palmShadow(vSD, vPos.y, sunL, tEl);
+  if(style<=3 && vPos.y<11. && vSD.y<0. && dist<66.)vis*=1.-.81*streetShade(vPos+N*.11);
   float aoG = mix(0.78, 1.0, smoothstep(0.0, 2.5, vPos.y));
   vec3 col = alb * (SUN_E * ndl * vis * occ + ambient(N) * aoG * mix(0.7, 1.0, occ));
   col = mix(col, gcol, sat(glass));
   col += gEmisV;      // DEMAIN-VOITURES
+  ${SURFACES}
+  if(uStrike.w>0. && style!=5)col+=strikeLight(vPos,N,-I)*(.21+.42*glass);
   if (style == 5) {
     col = base * 5.0;
     // >>> CARREFOUR feu tricolore vivant (vPar.x = 1 : feu du boulevard, 2 : feu de la rue transversale)
@@ -685,6 +732,12 @@ void main(){
     col = alb * (SUN_E * (ndl * 0.70 + back * 0.32 + pow(max(dot(I, uSunDir), 0.0), 9.0) * 0.40 * smoothstep(0.55, 1.0, e)) + ambient(N) * 0.55);
     vec3 Hh = normalize(uSunDir - I);
     col += SUN_E * pow(max(dot(N, Hh), 0.0), 26.0) * 0.14 * (0.6 + 0.8 * tri);
+    // Les folioles sont plus fines aux pointes. Les nervures filtrent
+    // le contre-jour, y compris sur les feuilles détachées lors d'un choc.
+    float vein=(1.-smoothstep(.052,.34,fwidth(fl)))*(.5-.5*cos(fl*6.283));
+    float transmit=back*(.25+.75*e)*(1.-rachis)*(.63+.37*hv);
+    col*=1.+.32*vein-.16*tri;
+    col+=vec3(.187,.152,.021)*transmit*SUN_E*(.71+.29*tri);
     col *= mix(0.40, 1.0, smoothstep(0.0, 0.45, v));
   }
   o = enc(applyHaze(col, I, dist), 1.0);

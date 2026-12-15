@@ -1,3 +1,4 @@
+import { detachedUniforms } from './bodywork.js';
 // Voiture du joueur en maillage : lecture du fichier GLB (sans bibliothèque), tampons, dessin.
 // Le fichier vient de Blender : X = côté gauche, Y = haut, Z = avant. Le jeu a +X à droite : on retourne X et le sens des triangles.
 import { Program } from './glx.js';
@@ -8,7 +9,7 @@ const MATS = ['paint', 'chrome', 'glass', 'rubber', 'black', 'lens_red', 'lens_c
 const TRANSP = new Set(['glass', 'lens_clear']);
 // Groupes de pièces : 0 le reste, 1 pare-chocs avant, 2 pare-chocs arrière, 3 et 4 rétroviseurs gauche et droit,
 // 5 capot, 6 coffre, 7 et 8 portières gauche et droite. Les quatre derniers sont découpés dans la coque à la lecture.
-const GROUPES = [['front_bumper', 1], ['rear_bumper', 2], ['ext_mirror_L', 3], ['ext_mirror_R', 4], ['ext_handle_L', 7], ['ext_handle_R', 8]];
+const GROUPES = [['deck_lip', 6], ['hood_scoop', 5], ['front_bumper', 1], ['rear_bumper', 2], ['ext_mirror_L', 3], ['ext_mirror_R', 4], ['ext_handle_L', 7], ['ext_handle_R', 8]];
 const NG = 9;
 function groupeDansCoque(cx, cy, cz, nx, ny) {
   if (ny > 0.45 && Math.abs(cx) < 0.79 && cy > 0.74 && cz > 1.00 && cz < 2.17) return 5;
@@ -24,11 +25,17 @@ function lireGlb(buf) {
   const jl = dv.getUint32(12, true);
   const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl)));
   const bin0 = 20 + jl + 8;
-  const acc = (i) => {
+  const acc = (i, color = false) => {
     const a = json.accessors[i], bv = json.bufferViews[a.bufferView], nc = NCOMP[a.type];
     const off = bin0 + (bv.byteOffset || 0) + (a.byteOffset || 0);
     const T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array, 5122: Int16Array, 5120: Int8Array }[a.componentType];
     const stride = bv.byteStride || T.BYTES_PER_ELEMENT * nc;
+    // Le GLB optimisé fournit déjà une occlusion normalisée sur un octet.
+    if (color && a.normalized && a.componentType===5121 && stride===nc)
+      return { data:new Uint8Array(buf,off,a.count*nc), nc, count:a.count, bytes:true };
+    if (!a.normalized && stride === T.BYTES_PER_ELEMENT * nc && off % T.BYTES_PER_ELEMENT === 0) {
+      return { data: new T(buf, off, a.count * nc), nc, count: a.count };
+    }
     const out = new Float32Array(a.count * nc);
     const lire = { 5126: 'getFloat32', 5125: 'getUint32', 5123: 'getUint16', 5121: 'getUint8', 5122: 'getInt16', 5120: 'getInt8' }[a.componentType];
     const norm = a.normalized ? { 5123: 1 / 65535, 5121: 1 / 255, 5122: 1 / 32767, 5120: 1 / 127 }[a.componentType] || 1 : 1;
@@ -56,7 +63,7 @@ function lireGlb(buf) {
     for (const pr of json.meshes[n.mesh].primitives) {
       if (pr.mode !== undefined && pr.mode !== 4) continue;
       const pos = acc(pr.attributes.POSITION), nrm = pr.attributes.NORMAL !== undefined ? acc(pr.attributes.NORMAL) : null;
-      const col = pr.attributes.COLOR_0 !== undefined ? acc(pr.attributes.COLOR_0) : null;
+      const col = pr.attributes.COLOR_0 !== undefined ? acc(pr.attributes.COLOR_0,true) : null;
       const idx = pr.indices !== undefined ? acc(pr.indices).data : Float32Array.from({ length: pos.count }, (_, k) => k);
       const mat = pr.material !== undefined ? json.materials[pr.material].name : 'paint';
       prims.push({ pos, nrm, col, idx, mat });
@@ -87,12 +94,21 @@ export class CarMesh {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shTex, 0);
     gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
-    this.shOk = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    this.shOk = false;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
     this.shMat = new Float32Array(16);
     this.id3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  }
+
+  // Le contrôle du framebuffer peut attendre le pilote. Le différer jusqu'à
+  // la fin de la compilation évite de bloquer le chargement des autres modèles.
+  checkShadow() {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb);
+    this.shOk = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   // Rend la voiture vue du soleil. sun : direction du soleil dans le monde ; rot : matrice 3×3 voiture → monde (par colonnes).
@@ -139,7 +155,19 @@ export class CarMesh {
 
   build(pieces) {
     const gl = this.gl;
-    const V = [];                                   // 8 flottants par sommet
+    // Dimension exacte des tampons avant le premier sommet. Pas de croissance
+    // des tableaux JS ni de deuxième copie complète pour l'envoi au GPU.
+    let nV = 0, nI = 0;
+    for (const pc of pieces) for (const pr of pc.prims) {
+      nV += pr.pos.count;
+      nI += pr.idx.length - pr.idx.length % 3;
+    }
+    // Un seul tampon de 20 octets par sommet : position sur 3 flottants,
+    // normale sur 3 entiers signés normalisés, groupe/matière et occlusion.
+    // Les trois vues se partagent la mémoire. Conserver toutes les positions.
+    if (MATS.length > 16 || NG > 16) throw Error('trop de matières ou pièces du coupé');
+    const bytes = new Uint8Array(nV * 20);
+    const V = new Float32Array(bytes.buffer), H = new Int16Array(bytes.buffer);
     const lots = { opaque: Array.from({ length: NG }, () => []), verre: Array.from({ length: NG }, () => []), roues: [] };
     let nv = 0;
     const inconnues = new Set();
@@ -162,7 +190,11 @@ export class CarMesh {
             nx = M[0] * a + M[4] * b + M[8] * c; ny = M[1] * a + M[5] * b + M[9] * c; nz = M[2] * a + M[6] * b + M[10] * c;
             const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
           }
-          V.push(-px, py, pz, -nx, ny, nz, mi + 32 * grp, C ? C.data[k * C.nc] : 1);
+          const o = nv*5, h = nv*10+6, b = nv*20+18;
+          V[o] = -px; V[o + 1] = py; V[o + 2] = pz;
+          H[h] = Math.round(-nx*32767); H[h+1] = Math.round(ny*32767); H[h+2] = Math.round(nz*32767);
+          bytes[b] = mi | (grp << 4);
+          bytes[b+1] = C ? (C.bytes ? C.data[k*C.nc] : Math.round(C.data[k*C.nc]*255)) : 255;
           nv++;
         }
         const verre = TRANSP.has(pr.mat), coque = !roue && !grp && /^body_(shell|glass|trim)/.test(pc.name);
@@ -170,8 +202,10 @@ export class CarMesh {
           const a = base + pr.idx[k], b = base + pr.idx[k + 2], c = base + pr.idx[k + 1];
           let g = grp;
           if (coque) {
-            const cx = (V[a * 8] + V[b * 8] + V[c * 8]) / 3, cy = (V[a * 8 + 1] + V[b * 8 + 1] + V[c * 8 + 1]) / 3, cz = (V[a * 8 + 2] + V[b * 8 + 2] + V[c * 8 + 2]) / 3;
-            g = groupeDansCoque(cx, cy, cz, (V[a * 8 + 3] + V[b * 8 + 3] + V[c * 8 + 3]) / 3, (V[a * 8 + 4] + V[b * 8 + 4] + V[c * 8 + 4]) / 3);
+            const cx = (V[a * 5] + V[b * 5] + V[c * 5]) / 3, cy = (V[a * 5 + 1] + V[b * 5 + 1] + V[c * 5 + 1]) / 3, cz = (V[a * 5 + 2] + V[b * 5 + 2] + V[c * 5 + 2]) / 3;
+            const nx = H[a*10+6] + H[b*10+6] + H[c*10+6];
+            const ny = H[a*10+7] + H[b*10+7] + H[c*10+7];
+            g = groupeDansCoque(cx, cy, cz,nx/(32767*3),ny/(32767*3));
             if (verre && g < 7) g = 0;                     // seules les vitres de porte suivent leur pièce
           }
           (roue ? (verre ? wVe : wOp) : (verre ? lots.verre : lots.opaque)[g]).push(a, b, c);
@@ -180,22 +214,24 @@ export class CarMesh {
       if (roue) lots.roues.push({ name: pc.name, piv, idx: wOp.concat(wVe), front: piv[2] > 0 });
     }
     if (inconnues.size) console.warn('matières inconnues dans la voiture :', [...inconnues].join(', '));
-    const I = [];
-    const ranger = (L) => L.map(l => { const r = [I.length, l.length]; for (const v of l) I.push(v); return r; });
+    const I = new Uint32Array(nI);
+    let cursor = 0;
+    const append = l => { const start = cursor; I.set(l, start); cursor += l.length; return start; };
+    const ranger = L => L.map(l => [append(l), l.length]);
     this.opaque = ranger(lots.opaque);
     // rang d'une roue dans les dégâts : AVG, AVD, ARG, ARD
-    this.wheels = lots.roues.map(w => { const r = { name: w.name, piv: w.piv, front: w.front, rang: (w.front ? 0 : 2) + (w.piv[0] > 0 ? 1 : 0), start: I.length, count: w.idx.length }; for (const v of w.idx) I.push(v); return r; });
+    this.wheels = lots.roues.map(w => ({ name: w.name, piv: w.piv, front: w.front, rang: (w.front ? 0 : 2) + (w.piv[0] > 0 ? 1 : 0), start: append(w.idx), count: w.idx.length }));
     this.verre = ranger(lots.verre);
     this.tris = I.length / 3;
     this.va = gl.createVertexArray();
     gl.bindVertexArray(this.va);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(V), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+    gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.SHORT, true, 20, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.UNSIGNED_BYTE, false, 20, 18);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(I), gl.STATIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
   }
 
@@ -245,7 +281,8 @@ export class CarMesh {
     }
     pr.set('uCarRot', R);
     pr.set('uCarPos', e.pos[0] - (R[0] * ctr[0] + R[3] * ctr[1] + R[6] * ctr[2]), e.pos[1] - (R[1] * ctr[0] + R[4] * ctr[1] + R[7] * ctr[2]), e.pos[2] - (R[2] * ctr[0] + R[5] * ctr[1] + R[8] * ctr[2]));
-    pr.set('uDmgOn', 0); pr.set('uShadowOn', 0); pr.set('uPass', 0); pr.set('uSpin', 0, 0);
+    detachedUniforms(pr,e.fold);
+    pr.set('uShadowOn', 0); pr.set('uPass', 0); pr.set('uSpin', 0, 0);
     if (roue) pr.set('uRoue', roue.piv[0], roue.piv[1], roue.piv[2], 1); else pr.set('uRoue', 0, 0, 0, 0);
     gl.bindVertexArray(this.va);
     gl.drawElements(gl.TRIANGLES, plage[1], gl.UNSIGNED_INT, plage[0] * 4);

@@ -1,11 +1,12 @@
 // Run each take through a fresh instance of the actual game in the supplied Node harness.
+import {useArchiveClock} from './archive-clock.js';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {boot} from '../tests/sandbox.mjs';
 const ROOT=fileURLToPath(new URL('./',import.meta.url));
-const worlds=['cote','port','canyon','cote','polder','neon','canyon','polder'];
+const worlds=['cote','port','canyon','cote','port','neon','canyon','neon'];
 import {readFileSync} from 'node:fs';
 const candidates=JSON.parse(readFileSync(new URL('./candidats2.json',import.meta.url)));
 const args=([n,line])=>typeof n==='string'?'monde='+n+'&demo=1&s0='+line:
@@ -15,6 +16,7 @@ const fix=x=>+x.toFixed(3);
 async function drive(id,full){
  const query=config+args(candidates[id]);
  const game=await boot(query,false,false,true),{world,cam,crash:c,score}=game,b=c.pb;
+ if(cmd==='archive')useArchiveClock(c);
  let hit=0,height=0,top=0,roll=0,cars=0,near=0,front=0,speed=0,frag=0,frame=0;
  const cuts=[],trace=[],impacts=[];
  const fn=c.onImpact;
@@ -49,7 +51,7 @@ async function drive(id,full){
  return stats;
 }
 const [cmd,num]=process.argv.slice(2);
-if(cmd==='run'||cmd==='check')console.log(JSON.stringify(await drive(+num,cmd==='check')));
+if(cmd==='run'||cmd==='check'||cmd==='archive')console.log(JSON.stringify(await drive(+num,cmd==='check')));
 else{
  for(let id=0;id<candidates.length;id++){
   const r=spawnSync(process.execPath,[ROOT+'takes2.mjs','run',String(id)],{encoding:'utf8',timeout:50000});

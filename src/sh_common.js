@@ -8,9 +8,12 @@ precision highp sampler2D;
 `;
 
 // >>> MONDES ciel, brume, lumière et ombres d'arbres du monde choisi (la côte reste telle quelle)
+import { MONDE } from './monde.js';
 import { adapteCommon } from './sh_mondes.js';
 // <<< MONDES
 export const COMMON = adapteCommon(`
+uniform sampler2D uGrain;
+uniform sampler2D uRelief;   // grandes formes, usure, cassures et nuances par cellule
 uniform sampler2D uNoise;     // 256x256 aléatoire, répété, avec mipmaps
 uniform sampler2D uPalmTex;   // 1024x2 : décalage, hauteur, inclinaison, variante de chaque palmier
 uniform vec3 uSunDir;
@@ -22,23 +25,73 @@ uniform vec4 uCars[8];        // s, d, demi-longueur, demi-largeur
 uniform vec4 uCarsB[8];       // hauteur, lacet relatif, garde au sol, élévation
 uniform float uLdr;
 uniform float uSunDisk;
+uniform highp sampler2DShadow uStreetDepth;
+uniform vec4 uField;
+uniform vec2 uSlope;
+uniform float uQ; // profil tactile ou bureau
+// Filtrage linéaire matériel, trois points de plus près de la caméra.
+// Le fondu dépend de l'observateur, jamais des limites de la carte.
+float streetShade(vec3 p){
+  if(uSunDisk<.5||uField.z<=0.)return 0.;
+  vec2 v=(p.xz-uCam.xz)*uField.z;
+  float fade=1.-smoothstep(.044,.125,dot(v,v));
+  if(fade<=0.)return 0.;
+  vec2 uv=(p.xz-p.y*uSlope-uField.xy)*uField.z+.5;
+  if(any(greaterThan(abs(uv-.5),vec2(.498))))return 0.;
+  vec3 q=vec3(uv,.5-(p.y+.044)/96.);
+  float s=texture(uStreetDepth,q);
+  if(uQ>.5){
+    vec2 r=vec2(.94,.34)*uField.w;
+    s=(s+texture(uStreetDepth,q+vec3(r,0.))
+        +texture(uStreetDepth,q+vec3(-.79*r.x,.63*r.x,0.))
+        +texture(uStreetDepth,q+vec3(-.21*r.x,-.99*r.x,0.)))*.25;
+  }
+  return (1.-s)*fade;
+}
+${MONDE.id==='neon'?`
+// Rayon réfléchi sur le plan des sculptures. Le même repère sert au
+// vernis et aux flaques. La largeur du lobe dépend de la matière.
+vec3 ceilingBounce(vec2 sd,float width){
+  float u=mod(sd.x+29.,480.)-29.;
+  float dx=u<240.?u-56.:u-422.;
+  float d=abs(sd.y);
+  float fall=1.-smoothstep(6.,6.51+width,d);
+  float front=-2.09+.049*d*d;
+  float back=2.86-2.82*sqrt(d*.164);
+  float w=.2+width;
+  float face=smoothstep(front-w,front+w,dx)*(1.-smoothstep(back-w,back+w,dx));
+  float rim=1.-smoothstep(.0,.64+width,abs(dx-front));
+  vec3 skin=mix(vec3(.092,.28,.66),vec3(.852,.027,.226),smoothstep(-1.,1.3,dx));
+  return (skin*face+vec3(.12,.65,.73)*rim)*fall;
+}
+`:''}
 // Un seul foyer de contact, choisi pour sa contribution près du spectateur.
 // Position relative à l'origine glissante, puis puissance. Distance en mètres.
 uniform vec4 uStrike;
-vec3 strikeLight(vec3 wp, vec3 N, vec3 eye) {
+// Seul le reflet du point d'impact suit l'angle de vue. Le vernis
+// donne un éclat étroit, le film d'eau l'étire le long de la chaussée.
+vec3 strikeLight(vec3 wp, vec3 N, vec3 eye, float wet) {
   if (uStrike.w <= 0.0) return vec3(0.0);
   vec3 L = uStrike.xyz - wp;
-  float d2 = dot(L,L) + 0.21;
-  float falloff = max(0.0, 1.0 - d2 / 55.0);
-  L *= inversesqrt(d2);
+  float d2 = dot(L,L);
+  if (d2 >= 55.0) return vec3(0.0);
+  float falloff = 1.0 - d2 / 55.0;
+  L *= inversesqrt(max(d2, 0.0001));
   float diffuse = max(dot(L,N),0.0);
-  float highlight = pow(max(0.0, dot(reflect(-eye, N),L)), 16.0);
-  return vec3(1.0,0.54,0.21) * (diffuse * 0.24 + highlight * 1.7)
-    * uStrike.w * falloff*falloff / d2;
+  vec3 R = reflect(-eye, N);
+  float align = max(0.0, dot(R,L));
+  float spec = pow(align, 32.0);
+  if (wet >= 0.0) {
+    float side = dot(cross(R, L), N);
+    spec = mix(0.16 * spec, pow(align, 8.0) * max(0.0, 1.0-28.0*side*side), wet);
+  }
+  float energy = uStrike.w * falloff*falloff / (d2 + 0.32);
+  float shine = spec * energy * smoothstep(0.0, 0.15, diffuse);
+  return vec3(1.0,0.54,0.21) * (0.19 * diffuse * energy + 1.5 * shine / (1.0 + 0.32 * shine));
 }
-// >>> RÉALISME qualité (0 : téléphone, 1 : ordinateur) ; lumière rééquilibrée : soleil plus chaud, ciel plus froid (les ombres restent neutres)
-uniform float uQ;
-// <<< RÉALISME
+vec3 strikeLight(vec3 wp, vec3 N, vec3 eye) {
+  return strikeLight(wp, N, eye, -1.0);
+}
 
 const float PI = 3.14159265;
 // >>> RÉALISME soleil d'heure dorée plus saturé, l'étalonnage ne réchauffe plus tout (avant : 1.95, 1.36, 0.88)
@@ -70,37 +123,13 @@ vec3 skyBase(vec3 d){
   float y = max(d.y, 0.0);
   // >>> RÉALISME ciel plus bleu en hauteur, horizon crème côté soleil et rosé à l'opposé (avant : zénith 0.36 0.47 0.68, horizon 0.70 0.66 0.63)
   float ms = dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), normalize(vec3(uSunDir.x, 0.0, uSunDir.z)));
-  vec3 zen = vec3(0.27, 0.43, 0.76);
-  vec3 hor = mix(vec3(0.73, 0.64, 0.63), vec3(0.80, 0.71, 0.60), smoothstep(-0.6, 0.9, ms));
+  vec3 zen = vec3(.103,.316,.692);
+  vec3 hor = mix(vec3(.63,.514,.581), vec3(.834,.537,.37), smoothstep(-0.6, 0.9, ms));
   // <<< RÉALISME
   vec3 c = mix(hor, zen, 1.0 - exp(-y * 2.2));
-  c += vec3(2.0, 1.60, 1.08) * pow(mu, 12.0) /* RÉALISME halo du ciel plus serré (avant 2.3 1.85 1.25 · mu^8) */ + vec3(8.5, 6.6, 4.3) * pow(mu, 40.0) + vec3(26.0, 21.0, 15.0) * pow(mu, 300.0);
+  c += vec3(.96,.64,.39)*pow(mu,12.) + vec3(3.75,2.00,.79)*pow(mu,57.) + vec3(19.,10.,4.)*pow(mu,525.);
   return c;
 }
-float cloudField(vec2 uv){
-  float n = fbm(uv) * 0.68 + fbm2(uv * 3.3 + 7.0) * 0.32;
-  return n;
-}
-vec3 skyFull(vec3 d){
-  vec3 c = skyBase(d);
-  float mu = max(dot(d, uSunDir), 0.0);
-  if (d.y > 0.0) {
-    vec2 uv = d.xz / (d.y + 0.20) * 0.75 + vec2(uTime * 0.003, 3.7);
-    vec2 wv = vec2(fbm2(uv * 0.7), fbm2(uv * 0.7 + 9.0)) - 0.5;
-    vec2 q = uv * 1.3 + wv * 1.4;
-    float n = fbm(q) + (fbm(uv * 5.5 + wv * 3.0) - 0.5) * 0.24;
-    float cov = smoothstep(0.47, 0.585, n) * smoothstep(0.0, 0.07, d.y);
-    float dens = smoothstep(0.50, 0.80, n);
-    float nl = fbm(q + normalize(uSunDir.xz) * 0.11);
-    float lit = sat(0.5 + (n - nl) * 5.0);
-    vec3 bright = vec3(1.12, 0.99, 0.87) /* RÉALISME nuages plus chauds (avant 1.08 1.00 0.93) */ + vec3(3.0, 2.4, 1.7) * pow(mu, 5.0) + vec3(8.0, 6.4, 4.6) * pow(mu, 30.0);
-    vec3 dark = vec3(0.33, 0.32, 0.37) + vec3(0.8, 0.62, 0.45) * pow(mu, 6.0);
-    c = mix(c, mix(dark, bright, lit * (1.0 - dens * 0.55)), cov * 0.95);
-  }
-  c += vec3(90.0, 80.0, 62.0) * smoothstep(0.99990, 0.99997, dot(d, uSunDir)) * uSunDisk;
-  return c;
-}
-
 // --- brume ---
 // >>> RÉALISME perspective aérienne : diffusion de Mie (Henyey-Greenstein) autour du soleil, brume qui s'amincit avec l'altitude,
 // extinction plus forte dans le bleu (le lointain se réchauffe et se ternit au lieu de blanchir).
@@ -109,7 +138,7 @@ vec3 hazeColor(vec3 v){
   const float g = 0.72;
   float hg = (1.0 - g * g) / (12.566 * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
   float m2 = max(mu, 0.0);
-  return vec3(0.50, 0.535, 0.58) + SUN_E * (hg * 0.45 + pow(m2, 6.0) * 0.18);
+  return vec3(0.50, 0.535, 0.58) + SUN_E * (hg * 0.27 + pow(m2, 6.0) * 0.12);
 }
 vec3 applyHaze(vec3 col, vec3 toFrag, float dist){
   const float B = 1.0 / 210.0;                                  // hauteur d'échelle de la brume côtière

@@ -347,6 +347,18 @@ float map(vec3 p){
   }
   return gD;
 }
+// Pondération des quatre enfoncements, une seule fois au point de surface.
+vec4 closestDent(vec3 p) {
+  vec4 D[4] = vec4[4](uDmgA, uDmgB, uDmgC, uDmgD);
+  vec4 hit = vec4(0.0);
+  for (int i=0; i<4; ++i) {
+    vec3 v = p - D[i].xyz;
+    float q = dot(v,v) * uDmgR[i];
+    float weight = D[i].w / (1.0 + q*q);
+    if (weight > hit.w) hit = vec4(D[i].xyz,weight);
+  }
+  return hit;
+}
 vec3 envL(vec3 R, float lod){
   if (uEnvOn > 0.5) { vec3 e = textureLod(uEnv, R, lod).rgb; if (uLdr > 0.5) e = e * e * 16.0; return e; }
   if (R.y > 0.0) return skyBase(R);
@@ -395,6 +407,8 @@ void main(){
   vec3 env = envE(R);
   float id = fract(uTir * 7.31);
   vec3 col;
+  vec4 impact = vec4(0.0);
+  if (m < 2.5 && uDmgOn > 0.5) impact = closestDent(p);
   if (m < 1.5) {
     // >>> DÉTAILS tôle peinte : livrées (4 par type, tirées par véhicule), joints de panneaux, nervures en relief, bandes
     // réfléchissantes, marquages ; la salissure et la rouille sont ajoutées plus bas, pour toutes les matières de caisse
@@ -513,6 +527,15 @@ void main(){
     vec3 c = base * lumB * (1.0 - 0.75 * joint);
     float cc = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
     col = c + env * cc * 0.85 * ao * (1.0 - 0.5 * joint) + SUN_E * spec * vis * 0.9;
+    if (impact.w > 0.022) {
+      vec3 v = p-impact.xyz;
+      vec2 uv = abs(n.x)>0.5 ? v.zy : v.xy;
+      uv.y += uv.x * (id-0.5)*0.32;
+      float scrape = vnoise(uv*vec2(2.7,48.0)+id*7.1)*0.62 + vnoise(uv*vec2(18.0,97.0))*0.38;
+      float contact = smoothstep(0.022,0.18,impact.w);
+      col *= 1.0 - 0.17*contact;
+      col = mix(col,0.32*lum+0.22*env, contact*smoothstep(0.55,0.77,scrape)*(1.0-smoothstep(0.01,0.05,gPx)));
+    }
     // <<< DÉTAILS
   } else if (m < 2.5) {
     // vitre : reflet, habitacle sombre ; brisée : étoilée
@@ -524,15 +547,20 @@ void main(){
     if (uType > 2.5 && uType < 3.5 && abs(n.x) > 0.5) cadreV = max(trait(fract((p.z + 5.55) / 1.38) * 1.38 - 0.69, 0.05), trait(p.y - 2.42, 0.018));
     col = mix(col, vec3(0.02, 0.02, 0.022) * lum + env * 0.05 * F, cadreV);
     // <<< DÉTAILS
-    if (uVitre > 0.5) {
-      // étoilée : quelques fissures en rayons autour d'un point d'impact, deux cercles, un voile laiteux près du centre
-      vec2 q = abs(n.x) > 0.5 ? p.zy : p.xy;
-      vec2 o = q - vec2(0.25 * sign(q.x + 0.001), floor(q.y) + 0.55);
-      float rr = length(o), a = atan(o.y, o.x);
-      float ray = 1.0 - smoothstep(0.0, 0.014 + rr * 0.01, abs(fract(a * 1.9 + hash21(vec2(floor(a * 1.9), 3.0)) * 0.3) - 0.5) * rr * 2.2);
-      float rond = trait(rr - 0.16, 0.006) + trait(rr - 0.38, 0.007) * 0.7;
-      float k = max(ray, rond) * smoothstep(0.9, 0.2, rr) + 0.35 * smoothstep(0.12, 0.0, rr);
-      col = mix(col, vec3(0.55, 0.57, 0.58) * (lum + 0.15) + env * 0.2, clamp(k, 0.0, 1.0) * 0.8);
+    if (uVitre > 0.5 && impact.w > 0.006) {
+      // Le choc éclate la baie voisine, en gardant ses montants.
+      vec3 delta = p-impact.xyz;
+      vec2 o = abs(n.x)>0.5 ? delta.zy : delta.xy;
+      o.y -= 0.43;
+      float rr = length(o);
+      float a = atan(o.y, o.x + 1e-6) * 1.91 + id + 0.24*vnoise(o*18.0);
+      float ray = 1.0 - smoothstep(0.0, 0.010 + rr*0.01, abs(fract(a + hash21(vec2(floor(a), id))*0.3)-0.5) * rr * 2.2);
+      float r = rr + 0.05*vnoise(o*21.0+id);
+      float rond = trait(r - 0.16, 0.006) + trait(r - 0.38, 0.007) * 0.7;
+      float k = max(ray,rond)*(1.0-smoothstep(0.2,1.04,rr)) + 0.35*(1.0-smoothstep(0.0,0.12,rr));
+      float extent = smoothstep(0.006,0.063,impact.w)*(1.0-cadreV);
+      col = mix(col,vec3(0.55,0.57,0.58)*(lum+0.15)+env*0.2, sat(k)*extent*0.8);
+      if (uVitre>1.5) col = mix(col,inside,extent*(1.0-smoothstep(0.18,0.35,r)));
     }
   } else if (m < 3.5) {
     col = env * vec3(0.78, 0.78, 0.80) * ao + SUN_E * spec * vis + vec3(0.04) * lum;

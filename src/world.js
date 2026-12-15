@@ -328,6 +328,7 @@ export class World {
     this.p = { slip: 0, slipRate: 0, springRoll: 0, springPitch: 0, s: 40, d: 1.95, v: 21, yaw: 0, steer: 0, roll: 0, pitch: 0, wheel: 0, brake: 0, acc: 0, alat: 0, scrape: 0 };
     this.traffic = [];
     this.trng = mulberry32(99);
+    this.tailRng = mulberry32(1651); this.tailWait = 4;
     this.styleRand = mulberry32(0x99ae53);
     this.pietons = []; this.pietonsPartis = new Set(); this.ragdolls = [];       // TERRAIN : passants proches, passants percutés
     this.cross = []; this._feu = { bd: 2, tr: 0 }; this.tFeu = 0; this.xrng = mulberry32(4242);      // CARREFOUR : voitures qui traversent, horloge des feux
@@ -816,6 +817,19 @@ export class World {
     }
   }
   // <<< MONDES
+  // Une collision par travée. Le repère et la clé restent les mêmes
+  // après reconstruction, même à cheval sur deux blocs de route.
+  addRail(s,d,y,x,h,z,color) {
+    const along=x>z, len=along?x:z, count=Math.ceil(len/5.1), span=len/count;
+    const fence=h>2;
+    for(let j=0;j<count;j++){
+      const shift=(j+.5)*span-len*.5;
+      const a=s+(along?shift:0), b=d+(along?0:shift);
+      this.objet(fence?'grillage':'rambarde',a,b);
+      this.addBox(a,b,y,along?span:x,h,along?z:span,10,color,.5,fence?2:1);
+      this.objet();
+    }
+  }
   addBox(s, d, y, sx, sy, sz, style, col, seed, p0 = 0, p1 = 0) {
     if (this.nBoxes >= MAXBOX || s < this.sStart - 40 || s > this.sEnd + 40) return;
     if (!this._jetee && d > 7.6 && d < 150 && jctDist(s) < (d < 19.6 ? 12 : 7.5 + sx * 0.5)) return;      // CARREFOUR : passage dégagé
@@ -837,15 +851,15 @@ export class World {
     P[i + 4] = rot; P[i + 5] = leanX; P[i + 6] = leanZ; P[i + 7] = sc;
   }
   // Un passant du décor, avec sa clé : ignoré s'il a été percuté ; noté dans la liste des proches s'il est près du joueur.
-  addPieton(k, s, d, y, h, seed, vel) {
+  addPieton(k, s, d, y, h, seed, vel, assis=0) {
     if (this.pietonsPartis.has(k)) return;
     const proche = Math.abs(s - this.p.s - 30) < 110, n0 = this.nPeople;
     this.addPerson(s, d, y, h, seed, vel);
     if (proche && this.nPeople > n0) {
-      // les clients assis (petite taille, immobiles) gardent leur silhouette : les personnages en volume n'ont pas de pose assise
-      const plat = vel === 0 && h < 1.45;
-      this.pietons.push({ k, s, d, y, h, seed, vel, t0: this._tGen, perso: Math.floor(seed * 977) % 8, plat });
-      if (!plat) this.people[n0 * 8 + 7] = 1;            // sa silhouette s'efface près de la caméra : un personnage en volume la remplace
+      // L'orientation du siège est purement visuelle. Les contacts gardent
+      // la taille et les identifiants d'origine, même sur la terrasse.
+      this.pietons.push({ k, s, d, y, h, seed, vel, t0: this._tGen, perso: Math.floor(seed * 977) % 8, assis });
+      this.people[n0 * 8 + 7] = 1;
     }
   }
   addPerson(s, d, y, h, seed, vel) {
@@ -967,7 +981,8 @@ export class World {
           /* >>> CASSE */ this.objet('table', ts, td); /* <<< CASSE */
           this.addBox(ts, td, yc, 0.78, 0.74, 0.78, 6, [0.10, 0.085, 0.07], 0.2);
           for (const sg of [-1, 1]) {
-            /* >>> CASSE */ this.objet('chaise', ts + sg * 0.78, td); /* <<< CASSE */
+            /* >>> CASSE */ this.objet('chaise', ts + sg * 0.78, td);
+            if(this._obj)this._obj.direction=-sg; /* <<< CASSE */
             this.addBox(ts + sg * 0.78, td, yc, 0.42, 0.84, 0.42, 6, [0.16, 0.12, 0.09], 0.2);
             if (rng() < 0.75) this.addPerson(ts + sg * 0.80, td + 0.02, yc, 1.30 + rng() * 0.08, rng(), 0);
           }
@@ -1193,7 +1208,7 @@ export class World {
       this.addBox(s, dm, -0.42, 10.6, 0.42, L, 6, gris, 0.35);
       for (const o of [-5.15, 5.15]) {
         this.addBox(s + o, dm, 0.0, 0.30, 0.14, L, 6, [0.46, 0.44, 0.41], 0.4);
-        this.addBox(s + o, dm, 0.14, 0.05, 0.95, L, 10, [0.78, 0.77, 0.73], 0.5);
+        this.addRail(s + o, dm, 0.14, 0.05, 0.95, L, [0.78, 0.77, 0.73]);
       }
       for (let i = 0; i < 9; i++) for (const o of [-4.5, 4.5]) this.addBox(s + o, 30 + i * 14, -3.6, 0.42, 3.2, 0.42, 6, [0.22, 0.20, 0.18], 0.3);
       for (let i = 0; i < 6; i++) {
@@ -1209,9 +1224,9 @@ export class World {
       const de = d0 + L + 11;
       this.addBox(s, de, -0.42, 30, 0.42, 22, 6, gris, 0.35);
       for (const [o, q] of [[-13, -9], [13, -9], [-13, 9], [13, 9], [0, 9]]) this.addBox(s + o, de + q, -3.8, 0.5, 3.4, 0.5, 6, [0.22, 0.20, 0.18], 0.3);
-      for (const o of [-14.9, 14.9]) this.addBox(s + o, de, 0.0, 0.05, 1.0, 22, 10, [0.78, 0.77, 0.73], 0.5);
-      this.addBox(s, de + 10.9, 0.0, 30, 1.0, 0.05, 10, [0.78, 0.77, 0.73], 0.5);
-      for (const o of [-10.2, 10.2]) this.addBox(s + o, de - 10.9, 0.0, 9.4, 1.0, 0.05, 10, [0.78, 0.77, 0.73], 0.5);
+      for (const o of [-14.9, 14.9]) this.addRail(s + o, de, 0.0, 0.05, 1.0, 22, [0.78, 0.77, 0.73]);
+      this.addRail(s, de + 10.9, 0.0, 30, 1.0, 0.05, [0.78, 0.77, 0.73]);
+      for (const o of [-10.2, 10.2]) this.addRail(s + o, de - 10.9, 0.0, 9.4, 1.0, 0.05, [0.78, 0.77, 0.73]);
       this.addBox(s, de + 5.5, 0.0, 12, 3.4, 7, 6, WHITE, 0.6);
       this.addBox(s, de + 5.5, 3.4, 14, 1.9, 9, 9, AWN[((b % 5) + 5) % 5], 0.5);
       this.addBox(s, de + 1.9, 2.5, 12.4, 0.10, 1.6, 8, AWN[((b % 4) + 4) % 4], 0.4);
@@ -1225,7 +1240,7 @@ export class World {
       this.addBox(s, 24.6, -0.30, 5.0, 0.30, 11.2, 6, WOOD, 0.4);
       this.addBox(s, 105, -0.30, 5.0, 0.30, 150, 6, WOOD, 0.4);
       for (let i = 0; i < 9; i++) for (const o of [-2.1, 2.1]) this.addBox(s + o, 40 + i * 17, -3.2, 0.32, 2.9, 0.32, 6, [0.20, 0.17, 0.14], 0.3);
-      for (const o of [-2.46, 2.46]) this.addBox(s + o, 105, 0.0, 0.05, 1.0, 150, 10, [0.75, 0.74, 0.70], 0.5);
+      for (const o of [-2.46, 2.46]) this.addRail(s + o, 105, 0.0, 0.05, 1.0, 150, [0.75, 0.74, 0.70]);
       this.addBox(s, 171, 0.0, 9.0, 3.2, 12.0, 6, WHITE, 0.6);
       this.addBox(s, 171, 3.2, 11.0, 2.2, 14.0, 9, AWN[((b % 5) + 5) % 5], 0.5);
       for (let i = 0; i < 12; i++) this.addBox(s - 2.35, 34 + i * 12, 1.0, 0.10, 0.12, 0.10, 5, [0.46, 0.30, 0.12], 0.5);
@@ -1416,7 +1431,7 @@ export class World {
     for (let j = j0; j <= j1; j++) for (const dir of [1, -1]) {
       const depart = dir > 0 ? -95 : 150;
       let n = 0, proche = 1e9;
-      for (const c of X) if (c.j === j && c.dir === dir) { n++; proche = Math.min(proche, Math.abs(c.d - depart)); }
+      for (const c of X) if (c.j === j && c.dir === dir && !c.body) { n++; proche = Math.min(proche, Math.abs(c.d - depart)); }
       /* >>> NIVEAUX2 */ const scx = this.scenario && this.scenario.amb ? this.scenario.amb : null, okX = scx ? scx.cross > 0 && !(scx.sansX && scx.sansX(j, dir)) : false; /* <<< NIVEAUX2 */
       if ((!this.scenario || okX) && n < (scx ? 12 : 6) && proche > (scx ? 11 : 15) && rng() < dt * (scx ? scx.cross : 0.6)) {      // NIVEAUX : pendant un niveau, seuls les véhicules du scénario ; NIVEAUX2 : sauf ambiance
         const v = this.crash && this.crash.on ? 12.5 + rng() * 6 : 9.5 + rng() * 4;
@@ -1429,7 +1444,7 @@ export class World {
       if (c.body) continue;
       /* >>> NIVEAUX2 */ if (c.libre) continue; /* <<< NIVEAUX2 trajectoire libre : menée par le niveau */
       let lead = 1e9, vLead = c.v;
-      for (const o of X) { if (o === c || o.j !== c.j || o.dir !== c.dir) continue; const g = (o.d - c.d) * c.dir /* >>> ENGINS */ - (c.extF || 0) - (o.extR || 0) /* <<< ENGINS */; if (g > 0 && g < lead) { lead = g; vLead = o.cur; } }
+      for (const o of X) { if (o === c || o.body || o.j !== c.j || o.dir !== c.dir) continue; const g = (o.d - c.d) * c.dir /* >>> ENGINS */ - (c.extF || 0) - (o.extR || 0) /* <<< ENGINS */; if (g > 0 && g < lead) { lead = g; vLead = o.cur; } }
       // ligne d'arrêt avant le boulevard : feu, et hors mode crash on laisse toujours passer le joueur
       const g = (-9.6 * c.dir - c.d) * c.dir /* >>> ENGINS */ - (c.extF || 0) /* <<< ENGINS */;
       if (g > -0.5 && g < 60) {
@@ -1499,14 +1514,63 @@ export class World {
     return true;
   }
   // <<< DOUBLER
-  stepTraffic(dt) {
+  // Un nouveau départ change de quartier pendant le fondu. Les véhicules
+  // de l'ancien quartier ne doivent pas servir de repères à la nouvelle file.
+  restartTraffic() {
+    if (this.scenario) return;
+    this.traffic.length = this.cross.length = 0;
+    this.tailWait = 4;
+    this.feedRoad(this.p.s + 25, this.p.s + 10);
+  }
+
+  feedRoad(maxSame, maxOn) {
     const p = this.p, T = this.traffic, rng = this.trng, FAR = 1440;
-    let maxSame = p.s + 25, maxOn = p.s + 10;
-    for (const c of T) { if (c.dir > 0) { if (c.s /* >>> ENGINS */ + (c.extF || 0) /* <<< ENGINS */ > maxSame) maxSame = c.s + (c.extF || 0); } else if (c.s + (c.extR || 0) > maxOn) maxOn = c.s + (c.extR || 0); }
-    // >>> TRAFIC en mode crash (retour de Lovis) : circulation deux fois plus dense et nettement plus rapide, pour de gros carambolages
     const dense = this.crash && this.crash.on;
-    // <<< TRAFIC
-    const gMax = this.scenario ? 0 : 90;      // NIVEAUX : pas de circulation tirée au hasard pendant un niveau
+    for (let g = 0; g < 90 && maxSame < p.s + FAR; g++) {
+      maxSame += dense ? 22 + rng() * 44 : 42 + rng() * 85;
+      const lane = rng() < 0.5 ? 0 : 1;
+      const v = dense ? (lane === 0 ? 20 + rng() * 8 : 16 + rng() * 6) : (lane === 0 ? 15.5 + rng() * 3.5 : 12.5 + rng() * 3.5);
+      T.push(this.vehicle(/* >>> ENGINS */ melange( /* <<< ENGINS */ { s: maxSame, d: lane === 0 ? 1.95 : 5.45, lane, v, cur: v, dir: 1, paint: Math.floor(rng() * CAR_PAINTS.length), shape: Math.floor(rng() * 4), wheel: 0 })));
+    }
+    for (let g = 0; g < 90 && maxOn < p.s + FAR; g++) {
+      maxOn += dense ? 22 + rng() * 42 : 38 + rng() * 75;
+      const v = dense ? 18 + rng() * 9 : 13 + rng() * 6;
+      T.push(this.vehicle(/* >>> ENGINS */ melange( /* <<< ENGINS */ { s: maxOn, d: -1.95, lane: -1, v, cur: v, dir: -1, paint: Math.floor(rng() * CAR_PAINTS.length), shape: Math.floor(rng() * 4), wheel: 0 })));
+    }
+  }
+
+  // À faible allure, le flot qui nous précède peut s'éloigner entièrement.
+  // Faire arriver une voiture de derrière, hors champ et loin des carrefours.
+  followTraffic(dt) {
+    const p = this.p, T = this.traffic, crash = this.crash;
+    if (p.v >= 18 || (crash && (crash.playerDyn || crash.fadePhase))) {
+      this.tailWait = 4;
+      return;
+    }
+    if ((this.tailWait -= dt) > 0) return;
+    this.tailWait = 2;
+    const s = p.s - 112;
+    if (s < 0 || jctDist(s) < 35 || T.length >= 112) return;
+    if (crash) for (const b of crash.bodies) if (Math.abs(b.s - s) < 28) return;
+    for (const c of T) {
+      if (Math.abs(c.s - s) < 26 && (c.body || c.dir > 0)) return;
+      if (!c.body && c.dir > 0 && c.s >= s && c.s <= p.s + 145) return;
+    }
+    const r = this.tailRng, lane = p.d > 3.7 ? 0 : 1;
+    const v = (crash && crash.on ? (lane ? 16 : 20) : (lane ? 12.5 : 15.5)) + r() * 3.5;
+    T.push(this.vehicle({s, d: lane ? 5.45 : 1.95, lane, v, cur: v, dir: 1,
+      paint: Math.floor(r() * CAR_PAINTS.length), shape: Math.floor(r() * 4), wheel: 0}));
+    this.tailWait = 5;
+  }
+
+  stepTraffic(dt) {
+    const p = this.p, T = this.traffic, FAR = 1440;
+    let maxSame = p.s + 25, maxOn = p.s + 10;
+    for (const c of T) {
+      if ((c.body && !this.scenario) || !Number.isFinite(c.s)) continue;
+      if (c.dir > 0) maxSame = Math.max(maxSame, c.s + (c.extF || 0));
+      else maxOn = Math.max(maxOn, c.s + (c.extR || 0));
+    }
     // >>> NIVEAUX2 circulation d'ambiance pendant un niveau (sc.amb) : notre sens seulement au-delà du point du niveau (on ne bouche pas
     // l'élan), l'autre sens partout sauf dans la zone du carrefour ; densité réglée par le niveau ; tirage propre au niveau (sc.rng)
     const sc = this.scenario && this.scenario.amb ? this.scenario : null;
@@ -1533,16 +1597,9 @@ export class World {
       }
     }
     // <<< NIVEAUX2
-    for (let g = 0; g < gMax && maxSame < p.s + FAR; g++) {
-      maxSame += dense ? 22 + rng() * 44 : 42 + rng() * 85;
-      const lane = rng() < 0.5 ? 0 : 1;
-      const v = dense ? (lane === 0 ? 20 + rng() * 8 : 16 + rng() * 6) : (lane === 0 ? 15.5 + rng() * 3.5 : 12.5 + rng() * 3.5);
-      T.push(this.vehicle(/* >>> ENGINS */ melange( /* <<< ENGINS */ { s: maxSame, d: lane === 0 ? 1.95 : 5.45, lane, v, cur: v, dir: 1, paint: Math.floor(rng() * CAR_PAINTS.length), shape: Math.floor(rng() * 4), wheel: 0 })));
-    }
-    for (let g = 0; g < gMax && maxOn < p.s + FAR; g++) {
-      maxOn += dense ? 22 + rng() * 42 : 38 + rng() * 75;
-      const v = dense ? 18 + rng() * 9 : 13 + rng() * 6;
-      T.push(this.vehicle(/* >>> ENGINS */ melange( /* <<< ENGINS */ { s: maxOn, d: -1.95, lane: -1, v, cur: v, dir: -1, paint: Math.floor(rng() * CAR_PAINTS.length), shape: Math.floor(rng() * 4), wheel: 0 })));
+    if (!this.scenario) {
+      this.feedRoad(maxSame, maxOn);
+      if (this.allowFollowing) this.followTraffic(dt);
     }
     for (const c of T) {
       // >>> CRASH une épave ne conduit plus
@@ -1551,7 +1608,7 @@ export class World {
       let lead = 1e9, vLead = c.v;
       for (const o of T) {
         // DOUBLER : une voiture qui change de file compte dans les deux tant qu'elle est à cheval
-        if (o === c || (o.lane !== c.lane && !((o.voieAv !== undefined || c.voieAv !== undefined) && !o.body && o.dir === c.dir && Math.abs(o.d - c.d) < 1.95))) continue;
+        if (o === c || o.body || (o.lane !== c.lane && !((o.voieAv !== undefined || c.voieAv !== undefined) && o.dir === c.dir && Math.abs(o.d - c.d) < 1.95))) continue;
         const gap = (o.s - c.s) * c.dir /* >>> ENGINS */ - (c.extF || 0) - (o.extR || 0) /* <<< ENGINS */;
         if (gap > 0 && gap < lead) { lead = gap; vLead = o.cur; }
       }
@@ -1657,7 +1714,7 @@ export class World {
     }
     for (let i = T.length - 1; i >= 0; i--) {
       const c = T[i];
-      if ((c.s < p.s - (c.dir > 0 ? 150 : 60) && !(c.niv && c.s > p.s - 200)) || c.s > p.s + FAR + 300) T.splice(i, 1);      // TRAVERS : les voitures du niveau qui attendent un peu derrière restent
+      if (!Number.isFinite(c.s) || (c.s < p.s - (c.dir > 0 ? 150 : 60) && !(c.niv && c.s > p.s - 200)) || c.s > p.s + FAR + 300) T.splice(i, 1);      // TRAVERS : les voitures du niveau qui attendent un peu derrière restent
     }
   }
 }
