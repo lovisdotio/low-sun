@@ -1,5 +1,5 @@
 // Sol (route, promenade, plage, côté ville), mer et ciel.
-import { HEAD, COMMON } from './sh_common.js';
+import { HEAD, COMMON, PHONE_AA } from './sh_common.js';
 // >>> MONDES
 import { adapteRoad, adapteOceanVS, sideShader } from './sh_mondes.js';
 // <<< MONDES
@@ -32,7 +32,11 @@ uniform vec4 uHero;
 uniform vec2 uTail;
 uniform vec4 uRoadSpill[3];
 out vec4 o;
-float lineAA(float x, float hw, float fw){ return 1.0 - smoothstep(hw - fw, hw + fw, abs(x)); }
+${PHONE_AA ? `// Couverture des deux bords, même quand la bande est plus fine qu'un pixel.
+float lineAA(float x, float hw, float fw){
+  vec2 coverage = smoothstep(-fw, fw, vec2(hw, -hw) - abs(x));
+  return coverage.x - coverage.y;
+}` : 'float lineAA(float x, float hw, float fw){ return 1.0 - smoothstep(hw - fw, hw + fw, abs(x)); }'}
 float rectAA(vec2 p, vec2 h, vec2 fw){ vec2 a = 1.0 - smoothstep(h - fw, h + fw, abs(p)); return a.x * a.y; }
 void main(){
   float s = vSDT.x, d = vSDT.y;
@@ -166,7 +170,7 @@ ${wetRoad?`
   // tirets, rives, usure ; aux carrefours : passages piétons avant le croisement, ligne d'arrêt ; marquages propres au niveau
   float wear = 1.0 - R_USURE * (1.0 - smoothstep(0.22, 0.7, rnz(vec2(d * 3.0, s * 0.9))));
   wear *= 1.0 - 0.75 * rPous;
-  float fwm = fwd * 0.8;
+  float fwm = fwd * ${PHONE_AA ? '0.95' : '0.8'};
   float ph = mod(s, R_TPAS);
   float dash = smoothstep(0.0, fws, ph) * (1.0 - smoothstep(R_TLON, R_TLON + fws, ph));
   dash = mix(dash, R_TLON / R_TPAS, sat(fws / 8.0));

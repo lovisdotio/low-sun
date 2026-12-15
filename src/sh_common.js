@@ -7,6 +7,17 @@ precision highp int;
 precision highp sampler2D;
 `;
 
+// La taille de l'écran reste la même en vue réduite sur ordinateur.
+// Choisir la variante à l'ouverture, sans recompilation à la rotation.
+function phoneSmoothing() {
+  if (typeof screen === 'undefined' || Math.min(screen.width, screen.height) > 600 ||
+      typeof matchMedia !== 'function' || !matchMedia('(pointer: coarse) and (hover: none)').matches ||
+      globalThis.navigator?.userAgentData?.mobile === false) return false;
+  const params = new URLSearchParams(globalThis.location?.search);
+  return !params.has('cap') && !params.has('capture') && params.get('filmTake') !== '1' && params.get('aa') !== '0';
+}
+export const PHONE_AA = phoneSmoothing();
+
 // >>> MONDES ciel, brume, lumière et ombres d'arbres du monde choisi (la côte reste telle quelle)
 import { MONDE } from './monde.js';
 import { adapteCommon } from './sh_mondes.js';

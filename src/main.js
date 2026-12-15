@@ -2,6 +2,7 @@ import { Wake } from './wake.js';
 // Low Sun : boucle de jeu, rendu, commandes.
 import { Stunts, dashboard } from './pilotage.js';
 import { Program, beginPrograms, finishPrograms, makeTexture, makeTarget, freeTarget, perspective, viewFromBasis, mul4, v3 } from './glx.js';
+import { PHONE_AA } from './sh_common.js';
 import { STRIP_VS, ROAD_FS, RIGHT_FS, LEFT_FS, OCEAN_VS, OCEAN_FS, SKY_VS, SKY_FS } from './sh_world.js';
 import { BOX_VS, BOX_FS, PALM_VS, PALM_FS, PEOPLE_VS, PEOPLE_FS, CARD_VS, CARD_FS, BIRD_VS, BIRD_FS } from './sh_objects.js';
 import { CAR_VS, CAR_FS } from './sh_car.js';
@@ -1546,7 +1547,7 @@ function simulate(dt) {
 }
 
 // Réagir vite aux images lentes répétées, sans redimensionner sur une pointe
-// isolée. Réserver la remontée aux portions lentes hors accident.
+// isolée. Remonter par paliers hors accident.
 const perf = { acc: 0, n: 0, cool: 4, retry: 8, slow: 0, fast: 0, best: 16.67, late: 0, settle: 0 };
 function adapt(ms) {
   if (fixedScale > 0 || CAP || ms <= 0 || ms > 250) return;
@@ -1564,12 +1565,16 @@ function adapt(ms) {
   const target = perf.best < 10 ? 8.34 : perf.best < 13 ? 11.11 : 16.67;
   perf.slow = avg > target * 1.17 ? perf.slow + 1 : 0;
   perf.fast = avg < target * 1.045 ? perf.fast + 1 : 0;
+  // Sur téléphone, cinq secondes stables permettent de retrouver jusqu'à
+  // 85 % en pleine ligne droite. Le délai après surcharge reste prioritaire.
+  const recoverDriving = PHONE_AA && scaleIdx > 1 && perf.fast >= 10;
   if ((urgent || perf.slow >= 2 || avg > target * 1.6) && scaleIdx < SCALES.length - 1) {
     scaleIdx++;
     perf.settle = 160; perf.late = 0;
     perf.slow = 0; perf.cool = perf.retry; perf.retry = Math.min(60, perf.retry * 2);
     viewportDirty = true;
-  } else if (perf.fast >= 6 && perf.cool <= 0 && scaleIdx > 0 && world.p.v < 30 && !crash.playerDyn && !crash.cam.on) {
+  } else if (perf.fast >= 6 && perf.cool <= 0 && scaleIdx > 0 &&
+             (world.p.v < 30 || recoverDriving) && !crash.playerDyn && !crash.cam.on) {
     scaleIdx--;
     perf.fast = 0; perf.cool = 6;
     viewportDirty = true;

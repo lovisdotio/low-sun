@@ -1,5 +1,5 @@
 // Lumière de la scène, mise au point au choc et restitution des détails.
-import { HEAD } from './sh_common.js';
+import { HEAD, PHONE_AA } from './sh_common.js';
 // >>> MONDES
 import { adaptePost } from './sh_mondes.js';
 // <<< MONDES
@@ -230,6 +230,28 @@ void main(){
 }
 `;
 
+// Sur téléphone le dernier passage reconstruit aussi les contours obliques.
+// Le canal alpha contient déjà la luminance de la scène après étalonnage.
+const phoneEdges = `  float gain=clamp(.24*detail,-.018,.018)*(1.-smoothstep(.045,.20,contrast));
+  col*=1.+clamp(gain/max(.09,center.a),-.13,.14);
+  vec2 tangent=vec2(nw+ne-sw-se,ne+se-nw-sw);
+  float span=max(abs(tangent.x),abs(tangent.y));
+  if(contrast>max(.035,.085*hi) && span>.38*contrast){
+    vec2 along=tangent*(uTexel/span);
+    vec4 a=textureLod(uTex,uv-.64*along,0.);
+    vec4 b=textureLod(uTex,uv+.64*along,0.);
+    vec4 pair=(a+b)*.5;
+    // Une ligne continue accepte un filtre plus long. Aux coins et sur les
+    // reflets fins, rester sur les voisins proches pour ne pas étaler la couleur.
+    vec4 p=textureLod(uTex,uv-1.58*along,0.);
+    vec4 q=textureLod(uTex,uv+1.58*along,0.);
+    float gap=max(abs(p.a-a.a),abs(q.a-b.a));
+    float continuous=1.-smoothstep(.20,.72,gap/contrast);
+    vec3 filtered=mix(pair.rgb,(p.rgb+q.rgb)*.5,.42*continuous);
+    float edge=smoothstep(.38,1.06,span/contrast);
+    col=mix(col,filtered,.88*edge);
+  }`;
+
 export const FINAL_FS = adaptePost(HEAD + `
 in vec2 vUv;
 uniform sampler2D uTex;
@@ -250,7 +272,7 @@ void main(){
   // Faible contraste : restaurer le détail perdu à l'agrandissement.
   // Le gain reste commun aux trois canaux pour conserver la teinte du vernis.
   float detail=center.a-.25*(nw+ne+sw+se);
-  float gain=clamp(.39*detail,-.026,.026)*(1.-smoothstep(.10,.36,contrast));
+${PHONE_AA ? phoneEdges : `  float gain=clamp(.39*detail,-.026,.026)*(1.-smoothstep(.10,.36,contrast));
   col*=1.+clamp(gain/max(.09,center.a),-.17,.19);
   // Fort contraste : deux lectures le long d'une arête continue. Épargner
   // les fins motifs isolés comme les sigles, les jantes et les textes.
@@ -261,7 +283,7 @@ void main(){
     vec2 stepUV=tangent*(.61/max(mag,.001))*uTexel;
     vec3 along=(texture(uTex,uv-stepUV).rgb+texture(uTex,uv+stepUV).rgb)*.5;
     col=mix(col,along,.68*edge);
-  }
+  }`}
   vec2 c=(uv-.5)*vec2(uAspect,1.);
   col*=1.-${F(PM.vig)}*smoothstep(.30,1.25,dot(c,c));
   o = vec4(col, 1.0);
