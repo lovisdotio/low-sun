@@ -2,11 +2,13 @@
 
 Drive a sea-green coupé through four worlds, from the coast at golden hour to the wet streets of Neon Bay. Weave through traffic in free drive or line up a chain reaction in one of eight crash junctions.
 
-**[Play Low Sun](https://low-sun-five.vercel.app)** · [Night drive](https://low-sun-five.vercel.app/?demo=0&monde=neon) · [Junction map](https://low-sun-five.vercel.app/?mode=carrefour)
+**[Play Low Sun](https://low-sun-five.vercel.app/?demo=0)** · [Night drive](https://low-sun-five.vercel.app/?demo=0&monde=neon) · [Junction map](https://low-sun-five.vercel.app/?mode=carrefour)
 
-![Low Sun](media/title.jpg)
+[![Low Sun gameplay trailer narrated by Murphy](media/low-sun-cover.jpg)](https://low-sun-five.vercel.app/trailer.html)
 
-[Watch the crash trailer](media/low-sun-best-crashes.mp4)
+[Watch the gameplay trailer](https://low-sun-five.vercel.app/trailer.html) · [MP4 at 1080p60](media/low-sun-trailer.mp4) · [English captions](media/murphy.en.vtt)
+
+Murphy narrates this 31.5-second trip through all four worlds, with *Twelve Inch Sunrise* and *Getaway Groove* on the radio. [Open the main menu](https://low-sun-five.vercel.app/) to pick a mode.
 
 ## Where to drive
 
