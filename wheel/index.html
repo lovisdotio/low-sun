@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Low Sun · Phone wheel</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="wheel.css">
+<body class="title">
+<!-- Le jeu change de page à chaque changement de monde ou de carrefour.
+     La connexion reste ici, sans conserver de clé dans le navigateur. -->
+<iframe title="Low Sun" src="../index.html"></iframe>
+<button id="wheel" aria-haspopup="dialog">Phone wheel</button>
+<dialog aria-labelledby="heading">
+  <div class="tag">Low Sun <span> P1 Phone</span></div>
+  <h1 id="heading">Phone wheel</h1>
+  <p role="status"></p>
+  <div id="invite" hidden>
+    <img alt="Scan to join as the driver">
+    <div id="code"></div>
+    <small></small>
+  </div>
+  <div class="actions">
+    <button id="cancel">Cancel</button>
+    <button id="accept">Connect</button>
+  </div>
+</dialog>
+<script type="module" src="wheel.mjs"></script>
+</body>
+</html>

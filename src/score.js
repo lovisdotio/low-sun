@@ -121,7 +121,7 @@ export class Score {
     this.derniere = S; this.fin = 2.6;
     P.best = Math.max(P.best || 0, S.pts);      // PARTIE meilleur crash de la partie
     this.meilleure = Math.max(this.meilleure, S.pts);
-    if (!this.demo && S.pts > this.record) { this.record = S.pts; try { localStorage.setItem('pilotage.record', String(S.pts)); } catch { /* rien */ } }
+    if (!this.demo && !this.unranked && S.pts > this.record) { this.record = S.pts; try { localStorage.setItem('pilotage.record', String(S.pts)); } catch { /* rien */ } }
   }
 
   // Fin de partie : la voiture est détruite et remise sur la route. Le score est classé, le décompte s'affiche, tout repart de zéro.
@@ -130,7 +130,7 @@ export class Score {
     if (this.serie) this.encaisser();
     const pts = Math.round(this.total), P = this.partie;
     let rang = 0;
-    if (pts > 0) {
+    if (pts > 0 && !this.unranked) {
       this.top.push({ n: this.nom, s: pts, t: Date.now(), a: P.autos, o: P.objets });
       this.top.sort((x, y) => y.s - x.s);
       this.top.length = Math.min(this.top.length, 100);

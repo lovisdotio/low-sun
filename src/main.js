@@ -650,6 +650,11 @@ const BOT = Q.has('bot');
 const bot = { lane: 1.95, t: 1, speed: num('speed', 0) };
 function readInput(dt) {
   const p = world.p;
+  const wheel = window.game?.wheel;
+  if (wheel && (wheel.steer || wheel.gas || wheel.brake)) {
+    if (demo.on) demoInput();
+    if (!userActive) { userActive = true; hintTimer = 3.5; }
+  }
   if (demo.on && (window.__input || window.__tilt !== undefined)) demoInput();
   if (window.__tilt !== undefined) { tilt.on = true; tilt.raw = window.__tilt; userActive = true; }
   if (window.__input) { input.steer = window.__input.steer || 0; input.gas = window.__input.gas || 0; input.brake = window.__input.brake || 0; return; }
@@ -696,12 +701,14 @@ function readInput(dt) {
   input.brake = (kb || pointers.size >= 2) ? 1 : 0;
   input.gas = (!input.brake && (kg || pointers.size === 1)) ? 1 : 0;
   // >>> MANETTE
-  if (pad.on) {
-    input.steer = Math.max(-1, Math.min(1, input.steer + pad.steer));
-    input.brake = Math.max(input.brake, pad.brake);
-    input.gas = input.brake ? 0 : Math.max(input.gas, pad.gas);
-  }
+  if (pad.on) combine(pad);
+  if (wheel) combine(wheel);
   // <<< MANETTE
+}
+function combine(control) {
+  input.steer = Math.max(-1, Math.min(1, input.steer + control.steer));
+  input.brake = Math.max(input.brake, control.brake);
+  input.gas = input.brake ? 0 : Math.max(input.gas, control.gas);
 }
 
 // --- caméra ---
@@ -1602,6 +1609,11 @@ function updateFps(now) {
 function loop(now) {
   requestAnimationFrame(loop);
   if (document.hidden || lost) { last = now; return; }
+  if (window.game.wheel?.paused) {
+    input.steer = input.gas = input.brake = 0;
+    last = now;
+    return;
+  }
   pollPad();
   const ms = last ? now - last : 16.7;
   last = now;
@@ -1718,6 +1730,7 @@ window.game = { scenery, ready: Promise.all([meshReady, peopleReady]).then(() =>
 // >>> CRASH
 window.game.crash = crash;
 window.game.score = score;
+window.game.selecteur = selecteur;
 window.game.sound = sound;
 window.game.pietons = pietons;
 // <<< CRASH
