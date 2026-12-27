@@ -46,6 +46,32 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Open http://127.0.0.1:8000/ in a WebGL 2 browser. The game includes a ready-to-use engine bundle. The hosted version uses Focal, a commercial typeface. To use a licensed copy, put `Focal-Upright-VF_wght.ttf` next to `index.html`. Otherwise the browser uses a system font.
 
+## Optional phone wheel
+
+For a single driver on a shared screen, serve the [Controller+ SDK](https://github.com/controller-plus/sdk/tree/08ad2c496161f45fec3d245393fb7943b12c342d) alongside the game. From the repository root, with a free sibling directory named `sdk`, run
+
+```sh
+git clone --depth 1 --branch v0.41.6 https://github.com/controller-plus/sdk.git ../sdk
+rev=08ad2c496161f45fec3d245393fb7943b12c342d
+test "$(git -C ../sdk rev-parse HEAD)" = "$rev" &&
+  mkdir -p wheel/sdk &&
+  git -C ../sdk archive "$rev" src LICENSE.md | tar -x -C wheel/sdk
+python3 -m http.server 47341 --bind 127.0.0.1
+```
+
+Open http://127.0.0.1:47341/wheel/ and choose **Phone wheel**. **Connect** opens one room. Scan the code on the computer with your phone camera and tap **Join in your browser**, then **Play** or **Skip**. You can also use **Enter Code** on controller.plus. No app or account is needed.
+
+- Turn the phone sideways. Use **Up**, **Down** and **Start** for the highlighted title choice. Check for **P1 Phone** on both screens.
+- Drag the wheel or tap **Tilt** and centre the phone. Steer in the air to roll. Use the right pedal for gas and the left to brake. Brake and turn to drift. The **Gas** and **Brake** keys also work with the stick in Gamepad mode.
+- **Skip** advances the intro or crash. **Start** retries. **Select** opens worlds or junctions. **Pause** offers more routes, profile and audio controls. Use the result keys to retry or move on.
+- A drop releases the controls and pauses the game. Return in the same phone tab or choose **Disconnect** on the game screen to keep playing locally. Pairing disables local Top 100 and crash record writes for that drive page. Local profile progress and medals still work.
+
+Only **Connect** or **Retry** imports the local `wheel/sdk/src/relay-host.mjs` and its relative modules. It posts the game ID and name and one seat to `https://controller.plus/relay/api/rooms` and uses the returned Controller+ WebSocket for pairing, input and private control layouts. No relay discovery or direct peer link is used by the game. The service sees network and session details, controller input and any phone nickname. Scores, profiles and game assets stay on the computer.
+
+The phone opens the current controller from controller.plus. Its [usage counts](https://github.com/controller-plus/sdk/blob/08ad2c496161f45fec3d245393fb7943b12c342d/docs/shipping.md) cover first open, join method, minutes, mode and look changes with a random browser ID, subject to Do Not Track and Global Privacy Control. Keep `wheel/sdk/LICENSE.md` and the SDK notices with any enabled copy (Controller+ SDK Integration License 0.1). To disable, omit `wheel/` and use the usual root URL. The root needs no SDK.
+
+Run `node tests/wheel.mjs` offline. For the optional sandboxed Chromium test, keep the server above running, install only the sibling SDK's test prerequisites with `(cd ../sdk && npm ci --ignore-scripts --omit=dev --no-audit --no-fund)`, then run `node tests/wheel-browser.mjs`. The test substitutes a loopback fixture for room creation and joins it with a simulated browser phone.
+
 ## Work on the game
 
 - Open `http://127.0.0.1:8000/?demo=0&source=1` to use the ES modules in `src/` directly.
