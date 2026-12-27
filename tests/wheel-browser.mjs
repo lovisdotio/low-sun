@@ -1,13 +1,19 @@
 // Test facultatif, voir README. Le relais et les deux navigateurs restent en local.
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
-import {networkRelay} from '../../sdk/tests/network-relay-fixture.mjs'
-import {withControllerTest, waitFor} from '../../sdk/testing/index.mjs'
 
 const sdk = createRequire(new URL('../../sdk/package.json', import.meta.url))
-const relay = await networkRelay()
 const timeoutMs = 90000
-try {
+if (process.argv.includes('--cancel-only')) {
+  await checkCancel()
+} else {
+  const {networkRelay} = await import('../../sdk/tests/network-relay-fixture.mjs')
+  const relay = await networkRelay()
+  try { await checkGame(relay) } finally { await relay.close() }
+}
+
+async function checkGame(relay) {
+  const {withControllerTest, waitFor} = await import('../../sdk/testing/index.mjs')
   const qrSVG = await sdk('qrcode').toString(relay.created.joinURL, {type:'svg'})
   await withControllerTest({timeoutMs}, async driver => {
     const page = await driver.openPage('http://127.0.0.1:47341/wheel/', {width:1152, height:760})
@@ -95,6 +101,101 @@ try {
     assert.equal(page.errors().length + phone.errors().length, 0)
     console.log('OK · offline · QR · Rush Hour · roll · reconnect · retry · leave', points)
   })
-} finally {
-  await relay.close()
+}
+
+// Sans navigateur ni moteur. Le relais reçoit le hello mais retarde le welcome.
+async function checkCancel() {
+  const {once} = await import('node:events')
+  const {setTimeout:wait} = await import('node:timers/promises')
+  const {WebSocketServer} = sdk('ws')
+  const server = new WebSocketServer({host:'127.0.0.1', port:0})
+  await once(server,'listening')
+  const endpoint = 'ws://127.0.0.1:' + server.address().port
+  const hosts = [], invitations = []
+  let requests = 0, peak = 0, ends = 0, delayed
+  const open = () => [...server.clients].filter(s=>s.readyState === 1).length
+  server.on('connection', socket => {
+    peak = Math.max(peak, open())
+    socket.on('message', data => {
+      const frame = JSON.parse(data)
+      if (frame.type === 'hello' && frame.role === 'host') hosts.push(socket)
+      if (frame.command === 'end') ends++
+    })
+  })
+  async function until(test) {
+    for (let i = 0; i < 200 && !test(); i++) await wait(5)
+    assert(test())
+  }
+  const welcome = s => s.send(JSON.stringify({v:1, type:'welcome', role:'host'}))
+  const noop = () => {}
+  const elements = new Map()
+  function element(id) {
+    if (!elements.has(id)) elements.set(id, {
+      querySelector:element, dataset:{}, focus:noop, removeAttribute:noop, addEventListener:noop,
+      classList:{add:noop, remove:noop, toggle:noop},
+      showModal(){ this.open = true }, close(){ this.open = false }
+    })
+    return elements.get(id)
+  }
+  const page = new EventTarget()
+  globalThis.addEventListener = page.addEventListener.bind(page)
+  globalThis.document = element('document')
+  document.body = element('body')
+  globalThis.cancelAnimationFrame = globalThis.requestAnimationFrame = noop
+  element('iframe').contentWindow = {document, focus:noop}
+  Object.defineProperty(element('#code'),'textContent',{set(value){ if (value) invitations.push(value) }})
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url,'https://controller.plus/relay/api/rooms')
+    assert.deepEqual([init.credentials,init.redirect,init.referrerPolicy],['omit','error','no-referrer'])
+    const result = Response.json({room:'test', endpoint, joinCode:'test'+(++requests)})
+    if (requests !== 4) return result
+    return new Promise(resolve=>{ delayed = {signal:init.signal, reply:()=>resolve(result)} })
+  }
+  const start = () => { element('#wheel').onclick(); return element('#accept').onclick() }
+  const cancel = () => element('#cancel').onclick()
+  try {
+    await import('../wheel/wheel.mjs')
+    assert.equal(requests,0)
+    const loading = start()
+    cancel()
+    const pending = start()
+    await loading
+    await until(()=>hosts.length === 1)
+    assert.equal(requests,1)
+    cancel()
+    const retry = start()
+    await until(()=>hosts.length === 2)
+    assert.equal(peak,1)
+    await until(()=>hosts[0].readyState === 3)
+    await pending
+    assert.deepEqual(invitations,[])
+    welcome(hosts[1])
+    await retry
+    assert.deepEqual(invitations,['test2'])
+    hosts[1].send(JSON.stringify({v:1, type:'state', room:{players:[{id:'p1',connected:true}]}}))
+    await until(()=>element('#wheel').textContent.includes('Paired'))
+    element('#wheel').onclick()
+    cancel()
+    await until(()=>ends === 1 && !server.clients.size)
+    const leaving = start()
+    await until(()=>hosts.length === 3)
+    page.dispatchEvent(new Event('pagehide'))
+    await until(()=>!server.clients.size)
+    await leaving
+    assert.equal(requests,3)
+    const waiting = start()
+    await until(()=>delayed)
+    cancel()
+    assert(delayed.signal.aborted)
+    delayed.reply()
+    await waiting
+    assert.equal(hosts.length,3)
+    assert.deepEqual(invitations,['test2'])
+    assert.equal(element('dialog').open,false)
+    console.log('OK · cancel · retry · disconnect · pagehide')
+  } finally {
+    page.dispatchEvent(new Event('pagehide'))
+    for (const socket of server.clients) socket.terminate()
+    await new Promise(resolve=>server.close(resolve))
+  }
 }
