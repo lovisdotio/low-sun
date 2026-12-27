@@ -12,7 +12,7 @@ const qr = invite.querySelector('img')
 const code = invite.querySelector('#code')
 const fallback = invite.querySelector('small')
 const wheel = {steer:0, gas:0, brake:0, paused:false}
-let room, roster, driver, sent, visit = 0, previous = [], attempt = 0, animation, expiry
+let room, roster, driver, sent, visit = 0, previous = [], attempt, animation, expiry
 
 function clearInvite() {
   invite.hidden = true
@@ -58,7 +58,8 @@ function resume() {
 }
 
 function stop() {
-  attempt++
+  attempt?.abort()
+  attempt = null
   clearTimeout(expiry)
   cancelAnimationFrame(animation)
   neutral()
@@ -184,13 +185,15 @@ function action({playerId, event, payload}) {
 }
 
 async function connect() {
-  const current = ++attempt
+  const current = new AbortController()
+  attempt = current
   hold()
   show('Connecting…', 'Opening a one-driver room on controller.plus.')
   try {
     const {createRoom, trackPlayers} = await import('./sdk/src/relay-host.mjs')
     if (attempt !== current) return
     const opened = await createRoom({
+      signal:current.signal,
       game:{id:'low-sun', name:'Low Sun'}, maxPlayers:1, localControllers:false,
       relay:'https://controller.plus', peer:false,
       fetchImpl:(url, init)=>fetch(url, {...init, credentials:'omit', redirect:'error', referrerPolicy:'no-referrer'})
@@ -212,6 +215,8 @@ async function connect() {
     else players.close()
   } catch {
     if (current === attempt) failed()
+  } finally {
+    if (current === attempt) attempt = null
   }
 }
 
