@@ -48,11 +48,11 @@ Open http://127.0.0.1:8000/ in a WebGL 2 browser. The game includes a ready-to-u
 
 ## Optional phone wheel
 
-For a single driver on a shared screen, serve the [Controller+ SDK](https://github.com/controller-plus/sdk/tree/ae799eefe9eb24729b8b618383e7f55287abbe8f) alongside the game. From the repository root, with a free sibling directory named `sdk`, run
+For a single driver on a shared screen, serve the [Controller+ SDK](https://github.com/controller-plus/sdk/tree/08ad2c496161f45fec3d245393fb7943b12c342d) alongside the game. From the repository root, with a free sibling directory named `sdk`, run
 
 ```sh
-git clone --depth 1 --branch v0.40.2 https://github.com/controller-plus/sdk.git ../sdk
-rev=ae799eefe9eb24729b8b618383e7f55287abbe8f
+git clone --depth 1 --branch v0.41.6 https://github.com/controller-plus/sdk.git ../sdk
+rev=08ad2c496161f45fec3d245393fb7943b12c342d
 test "$(git -C ../sdk rev-parse HEAD)" = "$rev" &&
   mkdir -p wheel/sdk &&
   git -C ../sdk archive "$rev" src LICENSE.md | tar -x -C wheel/sdk
@@ -68,7 +68,7 @@ Open http://127.0.0.1:47341/wheel/ and choose **Phone wheel**. **Connect** opens
 
 Only **Connect** or **Retry** imports the local `wheel/sdk/src/relay-host.mjs` and its relative modules. It posts the game ID and name and one seat to `https://controller.plus/relay/api/rooms` and uses the returned Controller+ WebSocket for pairing, input and private control layouts. No relay discovery or direct peer link is used by the game. The service sees network and session details, controller input and any phone nickname. Scores, profiles and game assets stay on the computer.
 
-The phone opens the current controller from controller.plus. Its [usage counts](https://github.com/controller-plus/sdk/blob/ae799eefe9eb24729b8b618383e7f55287abbe8f/docs/shipping.md) cover first open, join method, minutes, mode and look changes with a random browser ID, subject to Do Not Track and Global Privacy Control. Keep `wheel/sdk/LICENSE.md` and the SDK notices with any enabled copy (Controller+ SDK Integration License 0.1). To disable, omit `wheel/` and use the usual root URL. The root needs no SDK.
+The phone opens the current controller from controller.plus. Its [usage counts](https://github.com/controller-plus/sdk/blob/08ad2c496161f45fec3d245393fb7943b12c342d/docs/shipping.md) cover first open, join method, minutes, mode and look changes with a random browser ID, subject to Do Not Track and Global Privacy Control. Keep `wheel/sdk/LICENSE.md` and the SDK notices with any enabled copy (Controller+ SDK Integration License 0.1). To disable, omit `wheel/` and use the usual root URL. The root needs no SDK.
 
 Run `node tests/wheel.mjs` offline. For the optional sandboxed Chromium test, keep the server above running, install only the sibling SDK's test prerequisites with `(cd ../sdk && npm ci --ignore-scripts --omit=dev --no-audit --no-fund)`, then run `node tests/wheel-browser.mjs`. The test substitutes a loopback fixture for room creation and joins it with a simulated browser phone.
 
